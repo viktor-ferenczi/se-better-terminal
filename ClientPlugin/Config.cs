@@ -11,6 +11,7 @@ namespace ClientPlugin
     {
         #region Options
 
+        private bool enableEnhancedContracts = true;
         private string defaultSearchText = "";
         private bool enableGroupRenaming = true;
         private bool enableBlockFilter = true;
@@ -31,6 +32,17 @@ namespace ClientPlugin
         #region User interface
 
         public readonly string Title = "Better Terminal";
+
+        [Separator("Contracts")]
+        [Checkbox(
+            label: "Enable enhanced Contracts",
+            description: "Enable the enhanced Contracts screen"
+        )]
+        public bool EnableEnhancedContracts
+        {
+            get => enableEnhancedContracts;
+            set => SetField(ref enableEnhancedContracts, value);
+        }
 
         [Separator("Search")]
         [Textbox(description: "Enter this search text by default every time I open the Terminal")]
