@@ -1,0 +1,40 @@
+# Better Terminal in-game checks
+
+Use the workspace's isolated client and dedicated-server procedures. Give
+each client a separate Remote port. Put the Better Terminal client and one
+stock chat client in the same faction. Keep a second stock chat client
+outside that faction. Start the Better Terminal client in a fresh session
+without any existing private messages from the stock peer on the current
+date. Include Remote's `se_remote.py` on `PYTHONPATH`.
+
+Run the Comms regression against those three clients.
+
+```sh
+python3 Tests/InGame/comms_rig.py \
+  --plugin-port 25210 --peer-port 25211 --outsider-port 25212 \
+  --own-name Engineer --peer-name Nera --size 1360x900 --evidence evidence
+```
+
+Use the actual ports, display names, and resolution of your isolated clients.
+The runner uses native inputs and real sends. It verifies Global, Faction
+and private delivery, both unread dividers, local-author searches, stock
+mode, and the existing Control Panel. When enhanced Contracts is present
+in the checkout, it checks that the Comms setting does not change it.
+
+To cover startup with the feature disabled, uncheck **Enhanced Comms** in
+Better Terminal settings, close the dialog and restart the plugin client.
+Run the same command with `--disabled-start`. It verifies both stock routes
+and re-enables enhanced Comms at the end.
+
+The avatar tier, Steamworks binding, rounded-mask and saved-preference
+checks run outside the game with the compiled plugin and installed game
+assemblies.
+
+```sh
+dotnet build ClientPlugin/ClientPlugin.csproj -c Release -p:Bin64="$SE_BIN64" -p:RunPostBuildEvent=Never
+dotnet run --project Tests/CommsTests/CommsTests.csproj -c Release -- \
+  "$SE_BIN64" ClientPlugin/bin/Release/net10.0/BetterTerminal.dll
+```
+
+The binding checks do not require a Steam login. Use a real online Steam
+contact to check avatar retrieval in an authenticated client.

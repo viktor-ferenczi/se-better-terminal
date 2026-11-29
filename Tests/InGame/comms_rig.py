@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import time
 
+from httpx import HTTPStatusError
 from se_remote import RemoteAPI
 
 
@@ -45,8 +46,19 @@ class Client(RemoteAPI):
         return self.read("ui/screens/focused")["type"]
 
     def controls(self):
-        screen = next(item for item in self.read("ui/screens") if item["hasFocus"])
-        return list(flatten(self.read(f"ui/screens/{screen['index']}/controls?depth=8")))
+        focused = self.read("ui/screens/focused")
+        if focused["type"] != "MyGuiScreenTerminal":
+            return list(flatten(focused.get("controls", [])))
+        for _ in range(3):
+            screen = next((item for item in self.read("ui/screens") if item["hasFocus"]), None)
+            if screen is None or screen["type"] != "MyGuiScreenTerminal":
+                return []
+            try:
+                return list(flatten(self.read(f"ui/screens/{screen['index']}/controls?depth=8")))
+            except HTTPStatusError as error:
+                if error.response.status_code != 404:
+                    raise
+        return []
 
     def control(self, name):
         return next(
@@ -101,7 +113,7 @@ class Client(RemoteAPI):
         assert len(rows) == 1 and (rows[0]["Channel"], rows[0]["TargetId"]) == (channel, target)
 
 
-def settings_checkbox(client, size, value):
+def settings_checkbox(client, size, value, expected=True):
     client.gameplay()
     client.press("OemQuestion", "LeftControl", "LeftAlt")
     wait(lambda: client.screen() == "ConfigurePlugin", "Pulsar configure screen did not open")
@@ -109,15 +121,23 @@ def settings_checkbox(client, size, value):
     row = next(row for row in table["properties"]["rows"] if row["cells"][0] == "Better Terminal")
     client.write("input/control/click", {"control": table["name"], "row": row["index"]})
     wait(lambda: client.screen() == "SettingsScreen", "Better Terminal settings did not open")
-    controls = client.controls()
-    label = next(node for node in controls if node.get("properties", {}).get("text") == "Enhanced Comms")
     def vertical_center(node):
         return node["topLeft"]["y"] + node["size"]["y"] / 2
 
-    box = min((node for node in controls if node["type"] == "MyGuiControlCheckbox"),
-              key=lambda node: abs(vertical_center(node) - vertical_center(label)))
+    def checkbox(text):
+        controls = client.controls()
+        label = next((node for node in controls if node.get("properties", {}).get("text") == text),
+                     None)
+        if label is None:
+            return None
+        return min((node for node in controls if node["type"] == "MyGuiControlCheckbox"),
+                   key=lambda node: abs(vertical_center(node) - vertical_center(label)))
+
+    box = checkbox("Enhanced Comms")
+    assert box, "Enhanced Comms checkbox is missing"
+    contracts = checkbox("Enable enhanced Contracts")
     if value is None:
-        assert box["properties"]["isChecked"], "Fresh or pre-Comms config must default to enabled"
+        assert box["properties"]["isChecked"] == expected, "Saved or fresh checkbox state differs"
     elif box["properties"]["isChecked"] != value:
         width, height = size
         safe = height * 4 / 3
@@ -126,6 +146,8 @@ def settings_checkbox(client, size, value):
         client.write("input/click", {"x": round(x), "y": round(y)})
         wait(lambda: next(node for node in client.controls() if node["id"] == box["id"])
              ["properties"]["isChecked"] == value, "Enhanced Comms checkbox did not toggle")
+    if contracts is not None:
+        assert checkbox("Enable enhanced Contracts")["properties"]["isChecked"] == contracts["properties"]["isChecked"]
     client.gameplay()
 
 
@@ -161,6 +183,28 @@ def check_existing_terminal(client):
          {node["name"] for node in client.controls()},
          "Better Terminal's existing Control Panel controls are missing")
     client.gameplay()
+
+
+def check_stock_comms(plugin, peer, stamp, evidence):
+    plugin.gameplay()
+    plugin.terminal()
+    plugin.set("TerminalTabs", 5)
+    wait(lambda: plugin.control("Chatbox"), "Unchecking did not restore the stock Comms composer")
+    assert not plugin.control("BetterChatDraft")
+    if evidence:
+        (evidence / "stock-comms.png").write_bytes(plugin.screenshot_bytes())
+    stock_terminal = f"GPS:StockTerminal{stamp}:4:5:6:#A0BACB:"
+    plugin.set("Chatbox", stock_terminal)
+    plugin.write("input/control/click", {"control": "SendButton"})
+    peer.received(stock_terminal, "Global")
+    time.sleep(1.05)
+    plugin.gameplay()
+    plugin.press("Enter")
+    wait(lambda: plugin.screen() == "MyGuiScreenChat", "Unchecking did not restore stock Chat Screen")
+    stock_hud = f"GPS:StockHud{stamp}:7:8:9:#A0BACB:"
+    plugin.type_draft(stock_hud)
+    plugin.press("Enter")
+    peer.received(stock_hud, "Global")
 
 
 def run(plugin, peer, outsider, size, own_name, peer_name, evidence):
@@ -232,19 +276,7 @@ def run(plugin, peer, outsider, size, own_name, peer_name, evidence):
     plugin.gameplay()
 
     settings_checkbox(plugin, size, False)
-    plugin.terminal()
-    plugin.set("TerminalTabs", 5)
-    wait(lambda: plugin.control("Chatbox"), "Unchecking did not restore the stock Comms composer")
-    assert not plugin.control("BetterChatDraft")
-    if evidence:
-        (evidence / "stock-comms.png").write_bytes(plugin.screenshot_bytes())
-    plugin.gameplay()
-    plugin.press("Enter")
-    wait(lambda: plugin.screen() == "MyGuiScreenChat", "Unchecking did not restore stock Chat Screen")
-    vanilla = f"GPS:Stock{stamp}:4:5:6:#A0BACB:"
-    plugin.type_draft(vanilla)
-    plugin.press("Enter")
-    peer.received(vanilla, "Global")
+    check_stock_comms(plugin, peer, stamp, evidence)
     check_existing_terminal(plugin)
     settings_checkbox(plugin, size, True)
     plugin.enhanced()
@@ -262,12 +294,28 @@ def main():
     parser.add_argument("--own-name", required=True)
     parser.add_argument("--peer-name", required=True)
     parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--disabled-start", action="store_true",
+                        help="Check the stock routes after restarting with the saved Enhanced Comms setting off")
     args = parser.parse_args()
     if args.evidence:
         args.evidence.mkdir(parents=True, exist_ok=True)
     clients = [Client(f"http://127.0.0.1:{port}") for port in
                (args.plugin_port, args.peer_port, args.outsider_port)]
-    run(*clients, tuple(map(int, args.size.split("x"))), args.own_name, args.peer_name, args.evidence)
+    for client in clients:
+        client.wait_for_state(ready=True, max_wait=90)
+    size = tuple(map(int, args.size.split("x")))
+    if args.disabled_start:
+        plugin, peer, _ = clients
+        settings_checkbox(plugin, size, None, expected=False)
+        check_stock_comms(plugin, peer, datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S"),
+                          args.evidence)
+        settings_checkbox(plugin, size, True)
+        plugin.enhanced()
+        plugin.gameplay()
+        print("PASS disabled choice survived restart, both routes were stock, and re-enable worked",
+              flush=True)
+    else:
+        run(*clients, size, args.own_name, args.peer_name, args.evidence)
 
 
 if __name__ == "__main__":
