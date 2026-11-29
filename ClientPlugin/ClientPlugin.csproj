@@ -258,6 +258,8 @@
     <DoNotPublicize Include="Sandbox.Game:Sandbox.Game.Entities.MyEntities.OnEntityAdd" />
     <DoNotPublicize Include="Sandbox.Game:Sandbox.Game.Entities.MyEntities.OnEntityRemove" />
     <DoNotPublicize Include="Sandbox.Game:Sandbox.Game.Entities.MyCubeGrid.OnStaticChanged" />
+    <DoNotPublicize Include="Sandbox.Game:Sandbox.Engine.Multiplayer.MyMultiplayerBase.ChatMessageReceived" />
+    <DoNotPublicize Include="Sandbox.Game:Sandbox.Game.Screens.Helpers.MyGuiControlSearchBox.OnTextChanged" />
   </ItemGroup>
 
   <Target Name="ValidateProps" BeforeTargets="PrepareForBuild">

@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Xml.Serialization;
+using ClientPlugin.Comms;
 using ClientPlugin.Logic;
 using ClientPlugin.Settings;
 using ClientPlugin.Settings.Elements;
@@ -25,6 +27,7 @@ namespace ClientPlugin
         private DoubleClickAction doubleClickAction = DoubleClickAction.None;
         private bool enableShipOrganizer = true;
         private bool organizerPrefixShipName = true;
+        private bool enableEnhancedComms = true;
 
         #endregion
 
@@ -38,6 +41,36 @@ namespace ClientPlugin
         {
             get => defaultSearchText;
             set => SetField(ref defaultSearchText, value);
+        }
+
+        [Separator("Comms")]
+        [Checkbox(
+            label: "Enhanced Comms",
+            description: "Uncheck to restore the stock Terminal tab and chat shortcuts"
+        )]
+        public bool EnableEnhancedComms
+        {
+            get => enableEnhancedComms;
+            set => SetField(ref enableEnhancedComms, value);
+        }
+
+        [XmlIgnore]
+        [Checkbox(
+            description: "Look at a nearby player and use the game's Interact binding to open their conversation"
+        )]
+        public bool OpenDirectMessagesWithInteract
+        {
+            get => CommsFeature.State?.Options.DirectMessageWithInteract ?? true;
+            set
+            {
+                var state = CommsFeature.State;
+                if (state == null || state.Options.DirectMessageWithInteract == value)
+                    return;
+                state.Options.DirectMessageWithInteract = value;
+                if (!state.SaveOptions())
+                    state.Options.DirectMessageWithInteract = !value;
+                OnPropertyChanged(nameof(OpenDirectMessagesWithInteract));
+            }
         }
 
         [Separator("Control Panel")]
