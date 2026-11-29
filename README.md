@@ -123,8 +123,9 @@ and private chat delivery.
 
 The game's **Chat Screen** binding opens enhanced Comms. **Shift+Enter**
 opens the stock HUD chat by default. With **Open direct messages with
-Interact** enabled, aim at a reachable player and press the game's Interact
-binding. Comms settings choose the opening view, send shortcut, transcript
+Interact** enabled, a reachable player gets the game's yellow interaction
+outline. Press the game's Interact binding to open their private conversation.
+Comms settings choose the opening view, send shortcut, transcript
 layout, GPS sharing and local history. Enter is the send default for fresh
 settings. If you used standalone Better Chat, disable that plugin and keep
 your existing chat settings and history.

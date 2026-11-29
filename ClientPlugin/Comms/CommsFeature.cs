@@ -41,10 +41,12 @@ internal static partial class CommsFeature
         else
             State?.ReleaseRetiredAvatars();
         wasEnabled = enabled;
+        PlayerInteract.UpdateHighlight();
     }
 
     internal static void Shutdown()
     {
+        PlayerInteract.ClearHighlight();
         State?.Suspend();
         State = null;
         wasEnabled = false;

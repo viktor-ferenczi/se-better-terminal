@@ -1,19 +1,22 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection.Emit;
 using HarmonyLib;
+using Sandbox.Engine.Multiplayer;
 using Sandbox.Engine.Physics;
 using Sandbox.Game;
 using Sandbox.Game.Entities.Character;
+using Sandbox.Game.Entities.Character.Components;
 using Sandbox.Game.Gui;
+using Sandbox.Game.SessionComponents;
 using Sandbox.Game.World;
 using Sandbox.Graphics.GUI;
 using VRage.Game;
+using VRage.Game.Entity.UseObject;
 using VRage.Game.ModAPI;
 using VRage.Game.Models;
-using VRage.ModAPI;
 using VRage.Utils;
 using VRageMath;
+using VRageRender;
 using IMyControllableEntity = VRage.Game.ModAPI.Interfaces.IMyControllableEntity;
 
 namespace ClientPlugin.Comms;
@@ -23,6 +26,10 @@ internal static partial class CommsFeature
     [HarmonyPatch(typeof(MyGuiScreenGamePlay), nameof(MyGuiScreenGamePlay.HandleUnhandledInput))]
     private static class PlayerInteract
     {
+        private static readonly List<MyPhysics.HitInfo> PhysicsHits = new();
+        private static MyCharacter highlightedPlayer;
+        private static uint highlightedRenderId = uint.MaxValue;
+
         private static IEnumerable<CodeInstruction> Transpiler(
             IEnumerable<CodeInstruction> instructions
         )
@@ -53,19 +60,41 @@ internal static partial class CommsFeature
 
         private static bool TryOpenDirectMessage(IMyControllableEntity controlled)
         {
+            var target = FindTarget(controlled);
+            if (target == null || !(controlled is MyCharacter character))
+                return false;
+
+            MyGuiScreenTerminal.Show(MyTerminalPageEnum.Comms, character, character);
+            if (
+                !(MyGuiScreenGamePlay.ActiveGameplayScreen is MyGuiScreenTerminal terminal)
+                || MyGuiScreenTerminal.GetCurrentScreen() != MyTerminalPageEnum.Comms
+                || !TerminalPage.Pages.TryGetValue(terminal, out var page)
+            )
+                return false;
+
+            ClearHighlight();
+            page.Select(ChatChannel.Private, target.GetPlayerIdentityId());
+            return true;
+        }
+
+        private static MyCharacter FindTarget(IMyControllableEntity controlled)
+        {
+            var session = MySession.Static;
             if (
                 State?.Options.DirectMessageWithInteract != true
                 || !CanOpenChat()
                 || !(MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay)
+                || session.IsUnloading
+                || MyMultiplayer.Static?.IsTextChatAvailable != true
                 || !(controlled is MyCharacter character)
                 || character.IsDead
                 || character.IsOnLadder
                 || character.UsingEntity != null
-                || !ReferenceEquals(character, MySession.Static.LocalCharacter)
-                || MySession.Static.IsCameraUserControlledSpectator()
+                || !ReferenceEquals(character, session.LocalCharacter)
+                || session.IsCameraUserControlledSpectator()
                 || MySector.MainCamera == null
             )
-                return false;
+                return null;
 
             // Use the game's interaction range and camera ray at the local
             // character's head plane. The first solid hit occludes the player.
@@ -79,16 +108,26 @@ internal static partial class CommsFeature
                 forward
             );
             var line = new LineD(from, from + forward * MyConstants.DEFAULT_INTERACTIVE_DISTANCE);
-            var hit = MyPhysics
-                .CastRay_AllHits(line.From, line.To)
-                .Select(value => (IHitInfo)value)
-                .Where(value => !ReferenceEquals(value.HitEntity?.GetTopMostParent(), character))
-                .OrderBy(value => value.Fraction)
-                .FirstOrDefault();
-            var players = MySession.Static.Players;
+            MyPhysics.CastRay(line.From, line.To, PhysicsHits);
+            MyCharacter target = null;
+            var closest = line.Length;
+            var players = session.Players;
             var use = character.GetDetectorComponent()?.UseObject;
-            var target = use == null ? hit?.HitEntity as MyCharacter : null;
-            var closest = hit == null ? line.Length : line.Length * hit.Fraction;
+            var nearestFraction = float.PositiveInfinity;
+            foreach (var physicsHit in PhysicsHits)
+            {
+                var hit = physicsHit.HkHitInfo;
+                if (hit.HitFraction >= nearestFraction)
+                    continue;
+                var entity = hit.GetHitEntity();
+                if (ReferenceEquals(entity?.GetTopMostParent(), character))
+                    continue;
+                nearestFraction = hit.HitFraction;
+                closest = line.Length * nearestFraction;
+                target = use == null ? entity as MyCharacter : null;
+            }
+            PhysicsHits.Clear();
+
             foreach (var online in players.GetOnlinePlayers())
             {
                 // Cockpits disable the pilot's body in Havok. Test the native
@@ -117,8 +156,8 @@ internal static partial class CommsFeature
                     target = pilot;
                 }
             }
-            if (target == null || target.IsDead)
-                return false;
+            if (target == null || target.IsDead || target.MarkedForClose || !target.Render.Visible)
+                return null;
 
             var recipient = target.GetPlayerIdentityId();
             if (
@@ -131,18 +170,69 @@ internal static partial class CommsFeature
                 || !ReferenceEquals(player.Character, target)
                 || !State.CanSend(ChatChannel.Private, recipient)
             )
-                return false;
+                return null;
 
-            MyGuiScreenTerminal.Show(MyTerminalPageEnum.Comms, character, character);
+            return target;
+        }
+
+        internal static void UpdateHighlight()
+        {
+            var session = MySession.Static;
+            var target = MyHud.IsVisible ? FindTarget(session?.ControlledEntity) : null;
+            var renderId = (target as IMyUseObject)?.RenderObjectID ?? uint.MaxValue;
+            var highlightSystem = session?.GetComponent<MyHighlightSystem>();
             if (
-                !(MyGuiScreenGamePlay.ActiveGameplayScreen is MyGuiScreenTerminal terminal)
-                || MyGuiScreenTerminal.GetCurrentScreen() != MyTerminalPageEnum.Comms
-                || !TerminalPage.Pages.TryGetValue(terminal, out var page)
+                renderId == uint.MaxValue
+                || highlightSystem == null
+                || highlightSystem.IsHighlighted(target.EntityId)
             )
-                return false;
+            {
+                ClearHighlight();
+                return;
+            }
 
-            page.Select(ChatChannel.Private, recipient);
-            return true;
+            if (ReferenceEquals(highlightedPlayer, target) && highlightedRenderId == renderId)
+                return;
+
+            ClearHighlight();
+            highlightedPlayer = target;
+            highlightedRenderId = renderId;
+            var environment = MySector.EnvironmentDefinition;
+            // Use the same whole-model contour as Keen's native interaction
+            // highlight, without changing the HUD's existing selected object.
+            MyRenderProxy.UpdateModelHighlight(
+                renderId,
+                null,
+                null,
+                environment.ContourHighlightColor,
+                environment.ContourHighlightThickness,
+                environment.HighlightPulseInSeconds
+            );
+        }
+
+        internal static void ClearHighlight()
+        {
+            if (highlightedPlayer == null)
+                return;
+
+            // A native interaction (for example a corpse) or a scripted
+            // highlight can take over the same character before we clear it.
+            var native = MyHud.SelectedObjectHighlight;
+            var scripted = MySession.Static?.GetComponent<MyHighlightSystem>();
+            if (
+                !(native.Visible && native.VisibleRenderID == highlightedRenderId)
+                && scripted?.IsHighlighted(highlightedPlayer.EntityId) != true
+            )
+                MyRenderProxy.UpdateModelHighlight(highlightedRenderId, null, null, null);
+
+            highlightedPlayer = null;
+            highlightedRenderId = uint.MaxValue;
+        }
+
+        [HarmonyPatch(typeof(MySession), nameof(MySession.Unload))]
+        private static class SessionUnload
+        {
+            private static void Prefix() => ClearHighlight();
         }
     }
 }
