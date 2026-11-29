@@ -98,6 +98,9 @@ internal static class ContractsScreenPatch
         {
             Text = "Sort by:",
             VerticalAlignment = VerticalAlignment.Center,
+            // Not on the ComboBox: EmptyKeys shows one popup at a time, so a tooltip
+            // opening over the box would replace its drop-down.
+            ToolTip = "Contracts with an unavailable sort value appear last.",
         };
         var optionTemplate = new DataTemplate(CreateCompactOption);
         filter.Margin = new Thickness(5f, 2f, 5f, 2f);
@@ -108,7 +111,6 @@ internal static class ContractsScreenPatch
             Margin = filter.Margin,
             VerticalAlignment = filter.VerticalAlignment,
             MaxDropDownHeight = SortLabels.Length * CompactOptionHeight + 6f,
-            ToolTip = "Contracts with an unavailable sort value appear last.",
             TabIndex = filter.TabIndex + 1,
         };
         list.TabIndex++;
