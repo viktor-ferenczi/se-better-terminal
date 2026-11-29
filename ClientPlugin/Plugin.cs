@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Reflection;
+using ClientPlugin.Comms;
 using ClientPlugin.Organizer;
 using ClientPlugin.Settings;
 using ClientPlugin.Settings.Layouts;
@@ -30,6 +31,7 @@ namespace ClientPlugin
         public void Init(object gameInstance)
         {
             Instance = this;
+            CommsFeature.Initialize();
             Instance.settingsGenerator = new SettingsGenerator();
 
             Harmony harmony = new Harmony(Name);
@@ -38,12 +40,14 @@ namespace ClientPlugin
 
         public void Dispose()
         {
+            CommsFeature.Shutdown();
             Instance = null;
         }
 
         public void Update()
         {
             OrganizerCommands.Update();
+            CommsFeature.Update();
         }
 
         // ReSharper disable once UnusedMember.Global
