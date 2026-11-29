@@ -58,6 +58,10 @@ internal static class ContractsScreenPatch
             viewModel
         );
         ContractCard.AddTemplates(list, () => state.Mode);
+
+        var details = FindInGrids<ContentPresenter>(available);
+        if (details != null)
+            ContractDetails.SetTemplate(details);
     }
 
     private static T FindInGrids<T>(Grid grid)
@@ -72,6 +76,8 @@ internal static class ContractsScreenPatch
                 return match;
             if (child is Grid nested && FindInGrids<T>(nested) is T found)
                 return found;
+            if (child is Border border && border.Child is T content)
+                return content;
         }
 
         return null;
@@ -88,14 +94,14 @@ internal static class ContractsScreenPatch
     {
         var label = new TextBlock
         {
-            Text = "Sort by",
+            Text = "Sort by:",
             VerticalAlignment = VerticalAlignment.Center,
         };
         var sort = new ComboBox
         {
             Name = "BetterTerminalContractSort",
-            Margin = new Thickness(5f, 0f, 5f, 10f),
-            VerticalAlignment = VerticalAlignment.Center,
+            Margin = filter.Margin,
+            VerticalAlignment = filter.VerticalAlignment,
             MaxDropDownHeight = 300f,
             ToolTip = "Contracts with an unavailable sort value appear last.",
             TabIndex = filter.TabIndex + 1,

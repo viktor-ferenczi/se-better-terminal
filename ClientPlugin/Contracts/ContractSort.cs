@@ -37,19 +37,20 @@ internal static class ContractSort
             _ => contracts,
         };
 
-    public static double? Distance(MyContractModel contract) =>
-        Positive(
-            contract switch
-            {
-                MyContractModelDeliver c => c.DeliverDistance,
-                MyContractModelGridHauling c => c.DeliverDistance,
-                MyContractModelEscort c => c.PathLength,
-                MyContractModelFind c => c.GpsDistance,
-                MyContractModelPvEBounty c => c.TargetDistance,
-                MyContractModelSalvage c => c.GridDistance,
-                _ => 0,
-            }
-        );
+    public static double? Distance(MyContractModel contract)
+    {
+        double distance = contract switch
+        {
+            MyContractModelDeliver c => c.DeliverDistance,
+            MyContractModelGridHauling c => c.DeliverDistance,
+            MyContractModelEscort c => c.PathLength,
+            MyContractModelFind c => c.GpsDistance,
+            MyContractModelPvEBounty c => c.TargetDistance,
+            MyContractModelSalvage c => c.GridDistance,
+            _ => double.NaN,
+        };
+        return distance >= 0 && !double.IsInfinity(distance) ? distance : (double?)null;
+    }
 
     public static int? Danger(MyContractModel contract) =>
         contract switch

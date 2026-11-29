@@ -37,13 +37,15 @@ refresh the list. **Default** restores the game's order.
 | Time limit | Shortest limit first. |
 | Collateral | Lowest starting deposit first. |
 
-Missing distances and danger tiers appear as **N/A** on the card when sorted by
-that field. Contracts without a time limit keep the game's unlimited-time label.
-These entries sort last for their respective options. Equal values keep their
-relative order from the game's filtered list.
+Contracts without a distance omit the distance row and appear after every
+known distance, including 0 m. Missing danger tiers appear as **N/A** on the card
+when sorted by danger. Contracts without a time limit keep the game's
+unlimited-time label. These entries sort last for their respective options.
+Equal values keep their relative order from the game's filtered list.
 
-Required delivery items appear as icons along the left edge of each applicable
-card. Hover over an icon for the item name and amount. The game normally sends
+Required delivery items appear from the midpoint toward the right edge of the
+card and wrap onto additional rows as needed. Hover over an icon for the item
+name and amount. The game normally sends
 one required item type per acquisition contract. If a contract exposes several
 item requirements in its conditions, the card shows an icon for each.
 
