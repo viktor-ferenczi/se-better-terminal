@@ -108,7 +108,7 @@ internal static class ContractsScreenPatch
         var sort = new ComboBox
         {
             Name = "BetterTerminalContractSort",
-            Margin = filter.Margin,
+            Margin = new Thickness(5f, 2f, 5f, 4f),
             VerticalAlignment = filter.VerticalAlignment,
             MaxDropDownHeight = SortLabels.Length * CompactOptionHeight + 6f,
             TabIndex = filter.TabIndex + 1,
