@@ -95,7 +95,7 @@ internal static class ContractCard
         private float iconsStart;
 
         public WrapPanel Icons { get; } =
-            new WrapPanel
+            new RightAnchoredWrapPanel
             {
                 Name = "BetterTerminalRequiredItems",
                 Orientation = Orientation.Horizontal,
@@ -154,6 +154,34 @@ internal static class ContractCard
                 Icons.Arrange(
                     new Rect(start, top, finalSize.Width - start, Icons.DesiredSize.Height)
                 );
+            }
+
+            return finalSize;
+        }
+    }
+
+    private sealed class RightAnchoredWrapPanel : WrapPanel
+    {
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            float right = finalSize.Width;
+            float top = 0f;
+            float rowHeight = 0f;
+
+            foreach (var icon in Children)
+            {
+                var size = icon.DesiredSize;
+                float width = Math.Min(size.Width, finalSize.Width);
+                if (width > right && rowHeight > 0f)
+                {
+                    right = finalSize.Width;
+                    top += rowHeight;
+                    rowHeight = 0f;
+                }
+
+                right -= width;
+                icon.Arrange(new Rect(right, top, width, size.Height));
+                rowHeight = Math.Max(rowHeight, size.Height);
             }
 
             return finalSize;

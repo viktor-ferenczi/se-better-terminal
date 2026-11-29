@@ -24,7 +24,7 @@ Please consider supporting my work on [Patreon](https://www.patreon.com/semods) 
 
 ### Contracts
 
-Choose **Sort by** below the Contracts block’s type filter (**Show** in English).
+Choose **Sort by:** below the Contracts block’s type filter (**Show** in English).
 The sort applies to the filtered list and stays selected when you change the type or
 refresh the list. **Default** restores the game's order.
 
@@ -43,11 +43,11 @@ when sorted by danger. Contracts without a time limit keep the game's
 unlimited-time label. These entries sort last for their respective options.
 Equal values keep their relative order from the game's filtered list.
 
-Required delivery items appear from the midpoint toward the right edge of the
-card and wrap onto additional rows as needed. Hover over an icon for the item
-name and amount. The game normally sends
-one required item type per acquisition contract. If a contract exposes several
-item requirements in its conditions, the card shows an icon for each.
+Required delivery items start at the right edge of the card and fill toward
+the center. Each additional row starts at the right edge again. Hover over an
+icon for the item name and amount. The game normally sends one required item
+type per acquisition contract. If a contract exposes several item requirements
+in its conditions, the card shows an icon for each.
 
 **Enable enhanced Contracts** is on by default, including for
 configurations saved before this option was added. Clear it in Better Terminal's

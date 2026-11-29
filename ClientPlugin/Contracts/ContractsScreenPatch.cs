@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using EmptyKeys.UserInterface;
 using EmptyKeys.UserInterface.Controls;
+using EmptyKeys.UserInterface.Data;
 using EmptyKeys.UserInterface.Generated;
 using EmptyKeys.UserInterface.Input;
 using HarmonyLib;
@@ -19,6 +20,7 @@ internal static class ContractsScreenPatch
     private static readonly ConditionalWeakTable<MyContractsBlockViewModel, BrowserState> Browsers =
         new();
 
+    private const float CompactOptionHeight = 34f;
     private static readonly string[] SortLabels =
     {
         "Default",
@@ -97,12 +99,15 @@ internal static class ContractsScreenPatch
             Text = "Sort by:",
             VerticalAlignment = VerticalAlignment.Center,
         };
+        var optionTemplate = new DataTemplate(CreateCompactOption);
+        filter.Margin = new Thickness(5f, 2f, 5f, 2f);
+        filter.ItemTemplate = optionTemplate;
         var sort = new ComboBox
         {
             Name = "BetterTerminalContractSort",
             Margin = filter.Margin,
             VerticalAlignment = filter.VerticalAlignment,
-            MaxDropDownHeight = 300f,
+            MaxDropDownHeight = SortLabels.Length * CompactOptionHeight + 6f,
             ToolTip = "Contracts with an unavailable sort value appear last.",
             TabIndex = filter.TabIndex + 1,
         };
@@ -128,6 +133,7 @@ internal static class ContractsScreenPatch
         void InitializeSort(object sender, RoutedEventArgs args)
         {
             sort.Loaded -= InitializeSort;
+            sort.ItemTemplate = optionTemplate;
             sort.ItemsSource = SortLabels
                 .Select(label => new MyContractTypeFilterItemModel { LocalizedName = label })
                 .ToArray();
@@ -154,6 +160,31 @@ internal static class ContractsScreenPatch
                 }
             }
         };
+    }
+
+    private static UIElement CreateCompactOption(UIElement parent)
+    {
+        // Leave the native selector, popup and focus styles in place. Their
+        // content presenters already contribute different left insets.
+        bool inPopup = parent is ComboBoxItem;
+        var option = new Grid { Parent = parent };
+        if (inPopup)
+            option.MinHeight = CompactOptionHeight;
+
+        var label = new TextBlock
+        {
+            Margin = new Thickness(inPopup ? 6f : 12f, 0f, 5f, 0f),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        option.Children.Add(label);
+        label.SetBinding(
+            TextBlock.TextProperty,
+            new Binding(nameof(MyContractTypeFilterItemModel.LocalizedName))
+            {
+                UseGeneratedBindings = true,
+            }
+        );
+        return option;
     }
 
     // The game calls this setter after filtering the list, including after a refresh.
