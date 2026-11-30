@@ -17,26 +17,23 @@ your existing chat settings and history.
 
 ## Side Chat
 
-Use the game's **Chat Screen** binding in gameplay to open Side Chat. The
-transcript uses the stock HUD's transparent treatment and Enhanced Comms
-message colors. The compose field uses the native textbox backdrop and follows
-HUD background opacity. Hover over the **Faction**, **Global**, **Nearby** and
-**Direct** icons to see their names and current state. Press Escape or the close
-icon to return to the game. **Shift+Enter** opens the stock HUD chat by default,
-including Keen's chat commands.
+Side Chat stays on the gameplay HUD and shows the most recently selected public
+channel. The transcript uses a mostly transparent tint and the Enhanced Comms
+message colors. Use the game's **Chat Screen** binding to enter compose mode.
+Hover over **Faction**, **Global** and **Nearby** for their names and status.
+Escape or a successful send returns input to gameplay. **Shift+Enter** still
+opens the stock HUD chat by default, including Keen's chat commands.
 
-An incoming whisper shows a brief, passive HUD notice. When Side Chat is open,
-up to two avatars appear next to the channel icons. The active recipient keeps
-a slot and is named above the draft. The other slots show recent unread senders.
-Initials stand in for missing or invalid avatars. The Direct envelope opens an
-inbox for every waiting sender, including those beyond the two slots.
+Up to two unread whisper senders appear beside the gray divider. Each tile uses
+the player's avatar or initials. Select an avatar to read and reply. Once all
+pending messages from that sender have been displayed in a focused transcript,
+their avatar leaves the unread group. A fresh whisper can bring it back.
+A different sender's arrival preserves the active recipient and draft. The
+recipient stays named above the composer. Leaving compose mode saves the
+recipient and draft for the next visit.
 
-Switching away removes the visited recipient's avatar. A new whisper from the
-same player adds it to the unread buffer again. Incoming whispers leave the
-selected recipient and draft intact. Closing Side Chat pauses composition.
-Reopening restores the selected recipient and draft, even if another whisper
-arrived during gameplay. Drafts stay with their recipient for that session.
-Open **Terminal → Comms** to revisit the complete Enhanced Comms history.
+Open **Terminal → Comms** for complete conversations and unread senders beyond
+the two quick slots.
 
 ### Nearby delivery
 

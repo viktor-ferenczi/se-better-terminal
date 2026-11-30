@@ -22,7 +22,7 @@ internal static partial class CommsFeature
 {
     private static bool wasEnabled;
     private static NearbyChat nearby;
-    private static MyHudNotification whisperNotice;
+    private static SideChatScreen passiveSideChat;
     internal static ChatState State { get; private set; }
     internal static bool Enabled => State != null && Config.Current.EnableEnhancedComms;
     internal static string ChatBindingLabel =>
@@ -38,38 +38,19 @@ internal static partial class CommsFeature
         nearby = new NearbyChat(State);
     }
 
-    internal static void NotifySideChat(long peer)
-    {
-        if (MyScreenManager.GetScreenWithFocus() is not MyGuiScreenGamePlay)
-            return;
-        var name = State.SideChat.Name(peer);
-        var message = $"Whisper from {name} · {ChatBindingLabel} opens Side Chat";
-        ClearWhisperNotice();
-        whisperNotice = new MyHudNotification(MyStringId.GetOrCompute(message), 5000, "Blue");
-        MyHud.Notifications.Add(whisperNotice);
-    }
-
-    private static void ClearWhisperNotice()
-    {
-        if (whisperNotice == null)
-            return;
-        MyHud.Notifications?.Remove(whisperNotice);
-        whisperNotice = null;
-    }
-
     internal static void Update()
     {
         var enabled = Enabled;
-        if (MyScreenManager.GetScreenWithFocus() is not MyGuiScreenGamePlay)
-            ClearWhisperNotice();
         if (enabled)
         {
             State.Update();
             nearby.Update();
+            if (passiveSideChat != null && !passiveSideChat.IsCurrentSession)
+                passiveSideChat = null;
         }
         else if (wasEnabled)
         {
-            ClearWhisperNotice();
+            passiveSideChat = null;
             nearby.Reset();
             State.Suspend();
         }
@@ -82,7 +63,7 @@ internal static partial class CommsFeature
     internal static void Shutdown()
     {
         PlayerInteract.ClearHighlight();
-        ClearWhisperNotice();
+        passiveSideChat = null;
         nearby?.Reset();
         nearby = null;
         State?.Suspend();
@@ -251,19 +232,44 @@ internal static partial class CommsFeature
                 return false;
 
             State.Update(forceHistory: true);
-            ClearWhisperNotice();
             MyGuiSandbox.AddScreen(new SideChatScreen(State, nearby));
             return false;
+        }
+    }
+
+    internal static bool PassiveSideChatVisible =>
+        Enabled
+        && State.OwnIdentity != 0
+        && MySession.Static?.LocalCharacter != null
+        && MyHud.IsVisible
+        && !MyHud.MinimalHud
+        && !MyHud.CutsceneHud
+        && MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay
+        && !MyScreenManager.ExistsScreenOfType(typeof(SideChatScreen));
+
+    [HarmonyPatch(typeof(MyGuiScreenHudSpace), nameof(MyGuiScreenHudSpace.Draw))]
+    private static class PassiveSideChatView
+    {
+        private static void Postfix(bool __result)
+        {
+            if (!__result || !PassiveSideChatVisible)
+                return;
+            passiveSideChat ??= new SideChatScreen(State, nearby, composing: false);
+            passiveSideChat.DrawPassive();
         }
     }
 
     [HarmonyPatch(typeof(MyHudControlChat), nameof(MyHudControlChat.Draw))]
     private static class SideChatBackdrop
     {
-        // Both transcripts occupy the HUD while composing. Suppress only the
-        // stock draw, leaving its history, timer and alternate shortcut intact.
+        // Keep Keen's rendering for the stock quick-chat screen and whenever
+        // neither Side Chat presentation owns the HUD.
         private static bool Prefix() =>
-            !Enabled || !MyScreenManager.ExistsScreenOfType(typeof(SideChatScreen));
+            !Enabled
+            || (
+                !PassiveSideChatVisible
+                && !MyScreenManager.ExistsScreenOfType(typeof(SideChatScreen))
+            );
     }
 
     private static bool CanOpenChat() =>

@@ -19,8 +19,17 @@ internal sealed class SideChatSession
     // ChatState owns unread status. Keep peer names and recency here so a
     // new whisper can restore a visited peer without losing their draft.
     internal IEnumerable<long> Recents => recents;
-    internal (SideChatAudience Audience, long Target) Selection { get; set; } =
+    internal (SideChatAudience Audience, long Target) Selection { get; private set; } =
         (SideChatAudience.Global, 0);
+    internal (SideChatAudience Audience, long Target) PublicSelection { get; private set; } =
+        (SideChatAudience.Global, 0);
+
+    internal void Select(SideChatAudience audience, long target)
+    {
+        Selection = (audience, target);
+        if (audience != SideChatAudience.Direct)
+            PublicSelection = Selection;
+    }
 
     internal string Name(long target)
     {

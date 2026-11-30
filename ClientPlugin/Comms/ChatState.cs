@@ -418,10 +418,7 @@ internal sealed partial class ChatState
             && peer != 0
             && peer != OwnIdentity
         )
-        {
             SideChat.Arrived(peer, PlayerName(peer));
-            CommsFeature.NotifySideChat(peer);
-        }
 
         // Keen's HUD stores the normal multiplayer transcript. In a local transport
         // session without an active game service its handler exits before recording.
@@ -485,9 +482,28 @@ internal sealed partial class ChatState
             unread.Count == 0
                 ? null
                 : Conversation(channel, target).FirstOrDefault(unread.Contains);
-        lastViewed[(channel, target)] = DateTime.UtcNow;
+        Visit(channel, target);
         MarkRead(channel, target);
         return firstUnread;
+    }
+
+    internal void Visit(ChatChannel channel, long target) =>
+        lastViewed[(channel, target)] = DateTime.UtcNow;
+
+    internal void MarkVisibleRead(
+        IReadOnlyList<(ChatEntry Entry, float Top, float Bottom)> rows,
+        float top,
+        float bottom
+    )
+    {
+        if (unread.Count == 0)
+            return;
+        var changed = false;
+        foreach (var row in rows)
+            if (row.Top >= top && row.Bottom <= bottom)
+                changed |= unread.Remove(row.Entry);
+        if (changed)
+            Revision++;
     }
 
     internal void MarkRead(ChatChannel channel, long target)
