@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using Sandbox.Engine.Networking;
 using Sandbox.Game.Gui;
+using Sandbox.Graphics.GUI;
 using VRage.Utils;
 using VRageMath;
 using VRageRender;
@@ -336,7 +337,7 @@ internal sealed class ChatAvatars
     private SteamImages steam;
     private bool steamFailed;
     private long nextTexture;
-    private int framesWithoutTerminal;
+    private int framesWithoutChat;
 
     internal static bool SteamOnline =>
         MyGameService.IsActive
@@ -483,21 +484,23 @@ internal sealed class ChatAvatars
         if (texture == null)
             return;
         retiredTextures.Add(texture);
-        framesWithoutTerminal = 0;
+        framesWithoutChat = 0;
     }
 
     private void ReleaseRetiredTextures()
     {
         if (retiredTextures.Count == 0)
             return;
-        // An open Terminal can retain old rows during text selection. After
-        // it closes, allow outstanding sprite frames to drain before removal.
-        if (MyGuiScreenTerminal.IsOpen)
+        // Either view can retain an old texture through a redraw or modal.
+        // Give queued sprites time to drain after both views close.
+        if (
+            MyGuiScreenTerminal.IsOpen || MyScreenManager.ExistsScreenOfType(typeof(SideChatScreen))
+        )
         {
-            framesWithoutTerminal = 0;
+            framesWithoutChat = 0;
             return;
         }
-        if (++framesWithoutTerminal < 4)
+        if (++framesWithoutChat < 4)
             return;
 
         foreach (var texture in retiredTextures)

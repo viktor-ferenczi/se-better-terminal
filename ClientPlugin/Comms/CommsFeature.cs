@@ -8,6 +8,7 @@ using Sandbox;
 using Sandbox.Game;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Gui;
+using Sandbox.Game.GUI.HudViewers;
 using Sandbox.Game.World;
 using Sandbox.Graphics.GUI;
 using VRage.Game.ModAPI;
@@ -254,6 +255,15 @@ internal static partial class CommsFeature
             MyGuiSandbox.AddScreen(new SideChatScreen(State, nearby));
             return false;
         }
+    }
+
+    [HarmonyPatch(typeof(MyHudControlChat), nameof(MyHudControlChat.Draw))]
+    private static class SideChatBackdrop
+    {
+        // Both transcripts occupy the HUD while composing. Suppress only the
+        // stock draw, leaving its history, timer and alternate shortcut intact.
+        private static bool Prefix() =>
+            !Enabled || !MyScreenManager.ExistsScreenOfType(typeof(SideChatScreen));
     }
 
     private static bool CanOpenChat() =>

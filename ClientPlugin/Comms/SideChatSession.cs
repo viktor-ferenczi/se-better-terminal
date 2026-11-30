@@ -12,17 +12,15 @@ internal enum SideChatAudience
 
 internal sealed class SideChatSession
 {
-    private const int SlotCount = 2;
-    private readonly List<long> slots = new(SlotCount);
     private readonly Dictionary<long, string> peers = new();
     private readonly List<long> recents = new();
     private readonly Dictionary<(SideChatAudience, long), string> drafts = new();
 
-    internal IReadOnlyList<long> Slots => slots;
+    // ChatState owns unread status. Keep peer names and recency here so a
+    // new whisper can restore a visited peer without losing their draft.
     internal IEnumerable<long> Recents => recents;
     internal (SideChatAudience Audience, long Target) Selection { get; set; } =
         (SideChatAudience.Global, 0);
-    internal int Revision { get; private set; }
 
     internal string Name(long target)
     {
@@ -42,25 +40,6 @@ internal sealed class SideChatSession
         peers[sender] = name;
         recents.Remove(sender);
         recents.Insert(0, sender);
-        if (!slots.Contains(sender) && slots.Count < SlotCount)
-            slots.Add(sender);
-        Revision++;
-    }
-
-    internal void Open(long target)
-    {
-        if (slots.Contains(target))
-            return;
-        if (slots.Count == SlotCount)
-            slots.RemoveAt(0);
-        slots.Add(target);
-        Revision++;
-    }
-
-    internal void Dismiss(long target)
-    {
-        if (slots.Remove(target))
-            Revision++;
     }
 
     internal string Draft((SideChatAudience, long) key) =>

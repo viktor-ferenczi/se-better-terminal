@@ -331,7 +331,9 @@ internal sealed class InkCenteredLabel : MyGuiControlLabel
 // Terminal textbox textures and foreground opacity.
 internal sealed class CommsDraft : MyGuiControlMultilineEditableText
 {
-    internal CommsDraft(Vector2 size, string text)
+    private readonly float? hudBackgroundOpacity;
+
+    internal CommsDraft(Vector2 size, string text, float? hudBackgroundOpacity = null)
         : base(
             size: size,
             font: "Blue",
@@ -348,17 +350,52 @@ internal sealed class CommsDraft : MyGuiControlMultilineEditableText
             )
         )
     {
+        this.hudBackgroundOpacity = hudBackgroundOpacity;
         Name = "BetterChatDraft";
         TextWrap = true;
         ForceUseOfUiOpacityForBackground = true;
         SetToolTip("Type a message");
     }
 
+    protected override void DrawBackground(float transitionAlpha) =>
+        base.DrawBackground(transitionAlpha * (hudBackgroundOpacity ?? 1f));
+
+    private static class HudTextbox
+    {
+        private static readonly MyGuiControlTextbox.StyleDefinition Style =
+            MyGuiControlTextbox.GetVisualStyle(MyGuiControlTextboxStyleEnum.Default);
+        internal static readonly MyGuiCompositeTexture Normal = Stretch(Style.NormalTexture);
+        internal static readonly MyGuiCompositeTexture Highlight = Stretch(Style.HighlightTexture);
+        internal static readonly MyGuiCompositeTexture Focus = Stretch(
+            Style.FocusTexture ?? Style.HighlightTexture
+        );
+
+        // Keen's HUD textbox skin has one fixed-height row. The same textures
+        // in the middle row can fill the quick composer's multiline height.
+        private static MyGuiCompositeTexture Stretch(MyGuiCompositeTexture texture) =>
+            new()
+            {
+                LeftCenter = texture.LeftTop,
+                Center = texture.CenterTop,
+                RightCenter = texture.RightTop,
+            };
+    }
+
     public override void Draw(float transitionAlpha, float backgroundTransitionAlpha)
     {
-        BackgroundTexture = HasHighlight
-            ? MyGuiConstants.TEXTURE_TEXTBOX_HIGHLIGHT
-            : MyGuiConstants.TEXTURE_TEXTBOX;
+        if (hudBackgroundOpacity.HasValue)
+        {
+            BackgroundTexture =
+                HasHighlight ? HudTextbox.Highlight
+                : HasFocus ? HudTextbox.Focus
+                : HudTextbox.Normal;
+        }
+        else
+        {
+            BackgroundTexture = HasHighlight
+                ? MyGuiConstants.TEXTURE_TEXTBOX_HIGHLIGHT
+                : MyGuiConstants.TEXTURE_TEXTBOX;
+        }
         base.Draw(transitionAlpha, backgroundTransitionAlpha);
     }
 }

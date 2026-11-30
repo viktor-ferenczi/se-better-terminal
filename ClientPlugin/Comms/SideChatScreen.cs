@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using BetterTerminal.Nearby;
+using Sandbox;
 using Sandbox.Game.Gui;
 using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
@@ -16,13 +17,27 @@ namespace ClientPlugin.Comms;
 
 internal sealed class SideChatScreen : MyGuiScreenBase
 {
-    private const float Width = 432;
-    private const float Height = 338;
-    private const float Margin = 10;
+    private const float Width = 416;
+    private const float Height = 264;
+    private const float Margin = 8;
     private const float ContentWidth = Width - 2 * Margin;
-    private const float HistoryHeight = 164;
-    private const float HistoryWidth = ContentWidth - 18;
+    private const float HistoryTop = 44;
+    private const float HistoryHeight = 128;
+    private const float HistoryWidth = ContentWidth - 14;
+    private const float ButtonSize = 32;
+    private const float ButtonStep = 36;
+    private const float AvatarSize = 27;
+    private const int QuickSlots = 2;
     private const int RecentLimit = 24;
+
+    private const string Icons = @"Textures\GUI\Icons\";
+    private static readonly string[] AudienceIcons =
+    {
+        Icons + "GroupIcon.dds",
+        Icons + @"buttons\Planet.dds",
+        Icons + @"HUD 2017\SignalMode.png",
+        Icons + "Envelope.dds",
+    };
     private static readonly SideChatAudience[] Audiences = (SideChatAudience[])
         Enum.GetValues(typeof(SideChatAudience));
 
@@ -30,20 +45,27 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private readonly SideChatSession session;
     private readonly NearbyChat nearby;
     private readonly CommsSurface panel;
-    private readonly CommsSurface channels;
     private readonly CommsSurface direct;
     private readonly CommsSurface history;
+    private readonly CommsSurface inbox;
+    private readonly MyGuiControlButton[] channelButtons = new MyGuiControlButton[Audiences.Length];
+    private readonly MyGuiControlImage inboxUnread;
     private readonly MyGuiControlLabel recipient;
     private readonly MyGuiControlLabel feedback;
     private readonly MyGuiControlButton send;
     private readonly CommsDraft draft;
-    private MyGuiControlCombobox inbox;
     private MyGuiControlScrollablePanel scroll;
     private ChatEntry[] shown = Array.Empty<ChatEntry>();
-    private HashSet<long> unread = new();
+    private long[] waiting = Array.Empty<long>();
+    private (long Peer, string Name, string Texture, bool Unread)[] quick = Array.Empty<(
+        long,
+        string,
+        string,
+        bool
+    )>();
     private int stateRevision = -1;
-    private int directRevision = -1;
     private bool rebuildHistory = true;
+    private bool inboxOpen;
     private bool changingDraft;
     private Action pending;
     private string sendError;
@@ -60,33 +82,51 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         CanHideOthers = false;
         DrawMouseCursor = true;
         m_closeOnEsc = true;
-        panel = new CommsSurface(Width, Height, MyGuiConstants.TEXTURE_RECTANGLE_DARK_BORDER)
-        {
-            Name = "BetterSideChat",
-        };
+        panel = new CommsSurface(Width, Height) { Name = "BetterSideChat" };
         Controls.Add(panel);
 
-        channels = panel.Block(Margin, 8, ContentWidth, 35);
-        var close = panel.Button("×", Width - 39, 8, 29, 33, () => pending = () => CloseScreen());
-        close.Name = "BetterSideChatClose";
-        close.SetToolTip("Close Side Chat");
-        direct = panel.Block(Margin, 46, ContentWidth, 35);
-        history = panel.Block(
-            Margin,
-            85,
-            ContentWidth,
-            HistoryHeight,
-            MyGuiConstants.TEXTURE_SCROLLABLE_LIST
+        foreach (var audience in Audiences)
+        {
+            var index = (int)audience;
+            var button = PutButton(
+                panel,
+                "BetterSideChat" + audience,
+                Margin + index * ButtonStep,
+                3,
+                () => pending = () => SelectAudience(audience)
+            );
+            button.Icon = ChatArt.NativeIcon(AudienceIcons[index], 27);
+            channelButtons[index] = button;
+        }
+        inboxUnread = AddUnreadDot(panel, Margin + (int)SideChatAudience.Direct * ButtonStep, 3);
+        var close = PutButton(
+            panel,
+            "BetterSideChatClose",
+            Width - Margin - ButtonSize,
+            3,
+            () => pending = () => CloseScreen()
         );
-        history.Name = "BetterSideChatTranscript";
+        close.Icon = ChatArt.NativeIcon(MyGuiConstants.TEXTURE_ICON_CLOSE, 23);
+        close.SetToolTip("Close Side Chat");
+        direct = panel.Block(
+            Margin + Audiences.Length * ButtonStep + 7,
+            3,
+            QuickSlots * ButtonStep,
+            ButtonSize
+        );
 
-        recipient = panel.Label("", Margin, 255, ContentWidth, 0.65f, "White");
+        history = panel.Block(Margin, HistoryTop, ContentWidth, HistoryHeight);
+        history.Name = "BetterSideChatTranscript";
+        inbox = panel.Block(Margin, HistoryTop, ContentWidth, HistoryHeight);
+        inbox.Visible = false;
+
+        recipient = panel.Label("", Margin, 194, ContentWidth, 0.65f, "White");
         recipient.Name = "BetterSideChatRecipient";
-        const float draftWidth = ContentWidth - 70;
+        const float draftWidth = ContentWidth - ButtonSize - 6;
         draft = panel.Put(
-            new CommsDraft(Units(draftWidth, 51), session.Draft(Selection)),
+            new CommsDraft(Units(draftWidth, 48), session.Draft(Selection), HudOpacity),
             Margin,
-            279
+            214
         );
         draft.Name = "BetterSideChatDraft";
         draft.TextChanged += box =>
@@ -97,9 +137,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             sendError = null;
             UpdateComposer();
         };
-        send = panel.Button("Send", Margin + draftWidth + 7, 287, 63, 34, () => Submit());
-        send.Name = "BetterSideChatSend";
-        feedback = panel.Label("", Margin, 66, ContentWidth, 0.62f);
+        send = PutButton(panel, "BetterSideChatSend", Margin + draftWidth + 6, 222, Submit);
+        send.Icon = ChatArt.SendIcon();
+        send.SetToolTip("Send message");
+        feedback = panel.Label("", Margin, 174, ContentWidth, 0.62f);
         feedback.Name = "BetterSideChatFeedback";
 
         Refresh();
@@ -139,6 +180,12 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     public override void HandleInput(bool receivedFocusInThisUpdate)
     {
         var input = MyInput.Static;
+        if (inboxOpen && input.IsNewKeyPressed(MyKeys.Escape))
+        {
+            ToggleInbox();
+            FocusedControl = draft.Enabled ? draft : null;
+            return;
+        }
         if (
             !receivedFocusInThisUpdate
             && draft.HasFocus
@@ -155,114 +202,196 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         base.HandleInput(receivedFocusInThisUpdate);
     }
 
-    private void BuildChannels()
+    private static float HudOpacity => MySandboxGame.Config.HUDBkOpacity;
+
+    private sealed class HudButton(Action action)
+        : MyGuiControlButton(
+            visualStyle: MyGuiControlButtonStyleEnum.SquareSmall,
+            size: Units(ButtonSize, ButtonSize),
+            onButtonClick: _ => action(),
+            activateOnMouseRelease: true
+        )
     {
-        channels.Controls.Clear();
-        const float width = 88;
+        protected override void DrawBackground(float transitionAlpha) =>
+            base.DrawBackground(
+                transitionAlpha * HudOpacity * (Checked || HasHighlight || HasFocus ? 0.85f : 0.38f)
+            );
+    }
+
+    private static MyGuiControlButton PutButton(
+        CommsSurface parent,
+        string name,
+        float x,
+        float y,
+        Action action
+    ) => parent.Put(new HudButton(action) { Name = name }, x, y);
+
+    private static MyGuiControlImage AddUnreadDot(CommsSurface parent, float x, float y) =>
+        parent.Put(
+            new MyGuiControlImage(size: Units(28, 28), textures: new[] { ChatArt.UnreadDot() })
+            {
+                IsActiveControl = false,
+                Name = "BetterSideChatUnread",
+            },
+            x + 13,
+            y - 10
+        );
+
+    private void UpdateChannelButtons()
+    {
         foreach (var audience in Audiences)
         {
-            var text = audience.ToString();
-            if (audience == SideChatAudience.Direct && unread.Count != 0)
-                text += $" ({unread.Count})";
-            var button = channels.Button(
-                text,
-                (int)audience * (width + 5),
+            var button = channelButtons[(int)audience];
+            button.Checked =
+                audience == SideChatAudience.Direct ? inboxOpen : Selection.Audience == audience;
+            var title = audience switch
+            {
+                SideChatAudience.Faction => state.Faction is { } faction
+                    ? $"Faction · [{faction.Tag}] {faction.Name}"
+                    : "Faction · Join a faction to send",
+                SideChatAudience.Global => "Global · All players",
+                SideChatAudience.Nearby => nearby.Available
+                    ? $"Nearby · Within {NearbyPacket.RadiusMetres / 1000} km"
+                    : "Nearby · Requires a compatible server companion",
+                _ => $"Direct · {waiting.Length} unread",
+            };
+            if (button.Checked)
+                title += audience == SideChatAudience.Direct ? " · Inbox open" : " · Selected";
+            if (button.ToolTip != title)
+                button.SetToolTip(title);
+        }
+        inboxUnread.Visible = waiting.Length != 0;
+    }
+
+    private void UpdateQuickPeers()
+    {
+        var active = Selection.Audience == SideChatAudience.Direct ? Selection.Target : 0;
+        IEnumerable<long> visible = waiting.Take(QuickSlots);
+        if (active != 0)
+            visible = waiting.Take(QuickSlots - 1).Prepend(active);
+        var pixels = (int)
+            Math.Ceiling(MyGuiManager.GetScreenSizeFromNormalizedSize(Units(0, AvatarSize)).Y);
+        var next = visible
+            .Select(peer =>
+                (
+                    Peer: peer,
+                    Name: session.Name(peer),
+                    Texture: state.Avatar(peer, pixels),
+                    Unread: peer != active
+                )
+            )
+            .ToArray();
+        if (quick.SequenceEqual(next))
+            return;
+        quick = next;
+        direct.Controls.Clear();
+        for (var index = 0; index < quick.Length; index++)
+        {
+            var (peer, name, texture, unread) = quick[index];
+            var x = index * ButtonStep;
+            var tab = PutButton(
+                direct,
+                "BetterSideChatPeer-" + peer,
+                x,
                 0,
-                width,
-                33,
-                () => pending = () => SelectAudience(audience),
-                Selection.Audience == audience
+                () => pending = () => Select(SideChatAudience.Direct, peer)
             );
-            button.Name = "BetterSideChat" + audience;
-            if (audience == SideChatAudience.Nearby)
-                button.SetToolTip("Nearby requires a compatible server companion");
+            tab.Checked = !unread;
+            tab.SetToolTip($"{name} · {(unread ? "Unread whisper" : "Selected recipient")}");
+            var username = state.PlayerName(peer);
+            var size = Units(AvatarSize, AvatarSize);
+            var image = new MyGuiControlImage(
+                size: size,
+                textures: new[]
+                {
+                    texture
+                        ?? state.InitialsTexture(
+                            CommsPage.InitialsBackground(CommsPage.AuthorColor(username))
+                        ),
+                }
+            )
+            {
+                Name = texture == null ? "BetterSideChatInitialsTile" : "BetterSideChatAvatar",
+                IsActiveControl = false,
+            };
+            tab.Elements.Add(image);
+            if (texture == null)
+            {
+                tab.Elements.Add(
+                    new InkCenteredLabel(
+                        ChatAvatars.Initials(username),
+                        0.58f,
+                        ChatArt.InitialsColor,
+                        size.X,
+                        image
+                    )
+                    {
+                        Name = "BetterSideChatInitials",
+                        IsActiveControl = false,
+                    }
+                );
+            }
+            if (unread)
+                AddUnreadDot(direct, x, 0);
         }
     }
 
-    private void BuildDirect()
+    private void ToggleInbox()
     {
-        direct.Controls.Clear();
-        inbox = null;
-        if (Selection.Audience != SideChatAudience.Direct)
-            return;
+        inboxOpen = !inboxOpen;
+        inbox.Visible = inboxOpen;
+        history.Visible = !inboxOpen;
+        if (inboxOpen)
+            BuildInbox();
+    }
 
-        const float slotWidth = 120;
-        var x = 0f;
-        foreach (var peer in session.Slots)
+    private void BuildInbox()
+    {
+        inbox.Controls.Clear();
+        if (waiting.Length == 0)
         {
-            var name = session.Name(peer);
-            var caption = unread.Contains(peer) ? "• " + name : name;
-            var tab = direct.Button(
-                caption,
-                x,
-                0,
-                slotWidth,
-                33,
-                () => pending = () => Select(SideChatAudience.Direct, peer),
-                Selection.Target == peer
-            );
-            tab.Name = "BetterSideChatPeer-" + peer;
-            tab.SetToolTip(name + " · " + peer);
-            var dismiss = direct.Button(
-                "×",
-                x + slotWidth + 2,
-                0,
-                25,
-                33,
-                () => pending = () => Dismiss(peer)
-            );
-            dismiss.Name = "BetterSideChatDismiss-" + peer;
-            dismiss.SetToolTip("Dismiss " + name);
-            x += slotWidth + 33;
+            inbox.Label("No unread whispers.", 6, 6, ContentWidth - 12);
+            return;
         }
-
-        var peers = session.Recents.OrderByDescending(unread.Contains).ToArray();
-        if (peers.Length == 0)
-            return;
-        inbox = direct.Put(
-            new MyGuiControlCombobox(
-                size: Units(ContentWidth - x, 34),
-                openAreaItemsCount: Math.Min(5, peers.Length + 1),
-                isAutoscaleEnabled: true,
-                isAutoEllipsisEnabled: true
-            )
-            {
-                Name = "BetterSideChatInbox",
-            },
-            x,
-            0
+        var list = inbox.List(
+            "BetterSideChatInbox",
+            0,
+            0,
+            ContentWidth,
+            Math.Min(waiting.Length, 4),
+            compact: true,
+            scroll: waiting.Length > 4
         );
-        var parked = unread.Count(peer => !session.Slots.Contains(peer));
-        inbox.AddItem(0, parked == 0 ? "Inbox" : $"Inbox ({parked})");
-        foreach (var peer in peers)
-            inbox.AddItem(peer, (unread.Contains(peer) ? "• " : "") + session.Name(peer));
-        inbox.SelectItemByKey(0);
-        inbox.ItemSelected += () =>
+        foreach (var peer in waiting)
+            list.Items.Add(
+                new MyGuiControlListbox.Item(
+                    new StringBuilder(session.Name(peer)),
+                    icon: ChatArt.UnreadDot(),
+                    userData: peer
+                )
+            );
+        list.ItemsSelected += selected =>
         {
-            var peer = inbox.GetSelectedKey();
-            if (peer != 0)
+            if (selected.GetLastSelected()?.UserData is long peer)
                 pending = () => Select(SideChatAudience.Direct, peer);
         };
     }
 
     private void SelectAudience(SideChatAudience audience)
     {
-        var target = audience switch
-        {
-            SideChatAudience.Faction => state.Faction?.FactionId ?? 0,
-            SideChatAudience.Direct => Selection.Audience == audience ? Selection.Target
-            : session.Slots.Count == 1 ? session.Slots[0]
-            : 0,
-            _ => 0,
-        };
-        Select(audience, target);
+        if (audience == SideChatAudience.Direct)
+            ToggleInbox();
+        else
+            Select(
+                audience,
+                audience == SideChatAudience.Faction ? state.Faction?.FactionId ?? 0 : 0
+            );
     }
 
     private void Select(SideChatAudience audience, long target)
     {
-        if (audience == SideChatAudience.Direct && target != 0)
-            session.Open(target);
-
+        if (inboxOpen)
+            ToggleInbox();
         session.Selection = (audience, target);
         var channel = GameChannel(audience);
         if (channel.HasValue && (audience != SideChatAudience.Direct || target != 0))
@@ -273,21 +402,13 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         changingDraft = false;
         sendError = null;
         rebuildHistory = true;
-        directRevision = -1;
         UpdateComposer();
         FocusedControl = draft.Enabled ? draft : null;
     }
 
-    private void Dismiss(long target)
-    {
-        session.Dismiss(target);
-        if (Selection == (SideChatAudience.Direct, target))
-            Select(SideChatAudience.Direct, 0);
-    }
-
     private void Refresh()
     {
-        if (rebuildHistory || stateRevision != state.Revision || directRevision != session.Revision)
+        if (rebuildHistory || stateRevision != state.Revision)
         {
             var (audience, target) = Selection;
             var channel = GameChannel(audience);
@@ -303,28 +424,26 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             if (channel.HasValue && (audience != SideChatAudience.Direct || target != 0))
                 state.MarkRead(channel.Value, target);
 
-            if (inbox?.IsOpen != true)
+            var unread = state
+                .UnreadConversations()
+                .Where(key => key.Channel == ChatChannel.Private)
+                .Select(key => key.Target)
+                .ToHashSet();
+            var pendingPeers = session
+                .Recents.Where(peer => peer != target || audience != SideChatAudience.Direct)
+                .Where(unread.Contains)
+                .ToArray();
+            if (!waiting.SequenceEqual(pendingPeers))
             {
-                var unreadPeers = state
-                    .UnreadConversations()
-                    .Where(key => key.Channel == ChatChannel.Private)
-                    .Select(key => key.Target)
-                    .ToHashSet();
-                if (
-                    rebuildHistory
-                    || !unread.SetEquals(unreadPeers)
-                    || directRevision != session.Revision
-                )
-                {
-                    unread = unreadPeers;
-                    BuildChannels();
-                    BuildDirect();
-                    directRevision = session.Revision;
-                }
-                stateRevision = state.Revision;
+                waiting = pendingPeers;
+                if (inboxOpen)
+                    BuildInbox();
             }
+            UpdateQuickPeers();
+            stateRevision = state.Revision;
             rebuildHistory = false;
         }
+        UpdateChannelButtons();
         UpdateComposer();
     }
 
@@ -348,15 +467,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 "",
                 name + ": ",
                 CommsPage.AuthorColor(entry.Author ?? name),
-                lineHeight
+                lineHeight,
+                showTextShadow: true
             );
             rows.Add((body, entry.Timestamp.ToLocalTime().ToString("HH:mm")));
         }
-        var content = new CommsSurface(
-            HistoryWidth,
-            Math.Max(HistoryHeight, 10 + rows.Sum(row => row.Body.Size.Y / Y))
-        );
-        var y = 5f;
+        var rowsHeight = rows.Sum(row => row.Body.Size.Y / Y);
+        var content = new CommsSurface(HistoryWidth, Math.Max(HistoryHeight, 10 + rowsHeight));
+        var y = content.Size.Y / Y - rowsHeight - 5;
         foreach (var (body, time) in rows)
         {
             content.Put(body, authorStart, y);
@@ -371,7 +489,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             y += body.Size.Y / Y;
         }
         if (rows.Count == 0)
-            content.Label(EmptyText(), 10, 10, HistoryWidth - 20, 0.63f);
+            content.Label(EmptyText(), 10, HistoryHeight - 25, HistoryWidth - 20, 0.63f);
 
         history.Controls.Clear();
         scroll = history.Scroll(content, 4, 0, ContentWidth - 8, HistoryHeight);
@@ -384,8 +502,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private string EmptyText() =>
         Selection.Audience switch
         {
-            SideChatAudience.Direct when Selection.Target == 0 =>
-                "Select a whisper in the Direct inbox.",
             SideChatAudience.Nearby => "Nearby messages appear here.",
             _ => "No recent messages.",
         };
@@ -445,15 +561,11 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             );
         if (feedback.Text != (status ?? ""))
             feedback.Text = status ?? "";
-        // Direct tabs occupy the status row. In that case show the status on
-        // the address line so a disabled recipient is still clear.
-        feedback.Visible = status != null && audience != SideChatAudience.Direct;
-        var address =
-            audience == SideChatAudience.Direct && status != null ? label + " · " + status : label;
-        if (recipient.Text != address)
+        feedback.Visible = status != null;
+        if (recipient.Text != label)
         {
-            recipient.Text = address;
-            recipient.SetToolTip(address);
+            recipient.Text = label;
+            recipient.SetToolTip(label);
         }
         draft.Enabled = unavailable == null;
         send.Enabled =

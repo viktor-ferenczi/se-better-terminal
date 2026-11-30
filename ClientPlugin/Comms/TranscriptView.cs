@@ -648,7 +648,8 @@ internal sealed partial class CommsPage
             string query,
             string prefix,
             Color authorColor,
-            float lineHeight
+            float lineHeight,
+            bool showTextShadow = false
         )
             : base(
                 size: Units(width, 40),
@@ -657,7 +658,8 @@ internal sealed partial class CommsPage
                 textBoxAlign: TopLeft,
                 drawScrollbarH: false,
                 drawScrollbarV: false,
-                selectable: true
+                selectable: true,
+                showTextShadow: showTextShadow
             )
         {
             Entry = entry;
