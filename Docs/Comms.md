@@ -95,8 +95,11 @@ In Better Terminal settings, the **Chat** section has separate switches for
 **Better Comms** and **Better Quick Chat**. Turning either one off restores
 the corresponding stock screen. Local history tracking pauses when both are
 off. Existing transcript files remain available after re-enabling either
-surface. **Quick Whisper** uses Interact while looking at a player to open
-their conversation in Better Comms.
+surface. With **Quick Whisper** on, Interact while looking at a reachable
+player opens their private draft in Better Quick Chat. Ctrl+Interact opens
+Terminal → Comms with that player selected when available in its roster.
+When Better Quick Chat is off, either binding opens Better Comms if enabled.
+With both surfaces off or without a reachable player, Interact works as usual.
 
 The Side Chat backdrop is fixed at 10%, the previous default. It covers the
 strip and transcript in gameplay and extends to the bottom of the compose

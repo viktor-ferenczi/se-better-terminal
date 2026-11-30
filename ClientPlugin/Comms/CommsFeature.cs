@@ -229,12 +229,22 @@ internal static partial class CommsFeature
             )
                 return false;
 
-            State.Update(forceHistory: true);
-            if (Config.Current.SideChatReplyToLatest)
-                State.OpenLatestSideReply();
-            MyGuiSandbox.AddScreen(new SideChatScreen(State));
+            OpenSideChat();
             return false;
         }
+    }
+
+    private static void OpenSideChat(long directTarget = 0)
+    {
+        State.Update(forceHistory: true);
+        if (directTarget != 0)
+        {
+            State.SideChat.SelectDirect(directTarget, State.PlayerName(directTarget));
+            State.Visit(ChatChannel.Private, directTarget);
+        }
+        else if (Config.Current.SideChatReplyToLatest)
+            State.OpenLatestSideReply();
+        MyGuiSandbox.AddScreen(new SideChatScreen(State));
     }
 
     internal static bool PassiveSideChatVisible =>
@@ -280,7 +290,12 @@ internal static partial class CommsFeature
         && MySession.Static?.LocalCharacter != null
         && MySession.Static.ControlledEntity != null;
 
-    internal static bool OpenTerminalComms(MyCharacter character, ChatChannel? channel, long target)
+    internal static bool OpenTerminalComms(
+        MyCharacter character,
+        ChatChannel? channel,
+        long target,
+        bool selectStockWhisper = false
+    )
     {
         if (character == null)
             return false;
@@ -290,13 +305,17 @@ internal static partial class CommsFeature
             || MyGuiScreenTerminal.GetCurrentScreen() != MyTerminalPageEnum.Comms
         )
             return false;
-        if (
-            TerminalEnabled
-            && channel is { } audience
-            && (audience != ChatChannel.Private || target != 0)
-            && TerminalPage.Pages.TryGetValue(terminal, out var page)
-        )
-            page.Select(audience, target);
+        if (TerminalPage.Pages.TryGetValue(terminal, out var page))
+        {
+            if (
+                TerminalEnabled
+                && channel is { } audience
+                && (audience != ChatChannel.Private || target != 0)
+            )
+                page.Select(audience, target);
+            else if (!TerminalEnabled && selectStockWhisper)
+                page.SelectStockWhisper(target);
+        }
         return true;
     }
 

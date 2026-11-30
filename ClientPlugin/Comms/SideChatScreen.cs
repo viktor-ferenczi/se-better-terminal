@@ -137,8 +137,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var guiPixels = MyGuiManager.GetScreenSizeFromNormalizedSize(Vector2.One);
         var aspect = guiPixels.Y / guiPixels.X;
         var inset = ComposeInset * Y * aspect;
+        var gap = inset / 2;
         var sendSize = new Vector2(ComposeHeight * aspect, ComposeHeight);
-        var draftWidth = Width * X - 3 * inset - sendSize.X;
+        var draftWidth = Width * X - 2 * inset - gap - sendSize.X;
         draft = panel.Put(
             new CommsDraft(
                 new Vector2(draftWidth, ComposeHeight),
@@ -164,16 +165,16 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 CustomStyle = SendStyle,
                 Size = sendSize,
             },
-            (draftWidth + 2 * inset) / X,
+            (inset + draftWidth + gap) / X,
             ComposeTop
         );
         send.Icon = ChatArt.SendIcon();
         send.ShowTooltipWhenDisabled = true;
-        var shortcuts = new MyToolTips("Enter - Send Message");
-        shortcuts.AddToolTip("Shift+Enter - New Line");
-        shortcuts.AddToolTip("Ctrl+Enter - Open Comms");
-        shortcuts.AddToolTip("Ctrl+PageUp - Previous Channel Tab");
-        shortcuts.AddToolTip("Ctrl+PageDown - Next Channel Tab");
+        var shortcuts = new MyToolTips("Send Message: Enter");
+        shortcuts.AddToolTip("New Line: Shift+Enter");
+        shortcuts.AddToolTip("Open Comms: Ctrl+Enter");
+        shortcuts.AddToolTip("Previous Channel Tab: Ctrl+PageUp");
+        shortcuts.AddToolTip("Next Channel Tab: Ctrl+PageDown");
         send.SetToolTip(shortcuts);
         feedback = panel.Label("", Margin, 174, ContentWidth, 0.62f);
         feedback.Name = "BetterSideChatFeedback";

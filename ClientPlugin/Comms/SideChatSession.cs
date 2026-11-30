@@ -33,6 +33,12 @@ internal sealed class SideChatSession
             PublicSelection = Selection;
     }
 
+    internal void SelectDirect(long target, string name)
+    {
+        peers[target] = name;
+        Select(SideChatAudience.Direct, target);
+    }
+
     internal string Name(long target)
     {
         if (!peers.TryGetValue(target, out var name))
