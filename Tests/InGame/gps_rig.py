@@ -82,7 +82,7 @@ def check_comms(client, channel, setting, stamp, evidence):
     assert 190 <= len(longest) <= 200
     client.type_draft(longest)
     client.press("Enter")
-    wait(lambda: client.screen() == DIALOG, f"Confirm did not ask about the long message")
+    wait(lambda: client.screen() == DIALOG, "Confirm did not ask about the long message")
     shot(client, evidence, f"confirm-long-{channel.lower()}.png")
     answer(client, "Yes")
     wait(lambda: sent(client, longest), "Yes did not send the long message")
