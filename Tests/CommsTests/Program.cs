@@ -120,12 +120,16 @@ Console.WriteLine(
 string Gps(string xml)
 {
     var obj = serializer.Deserialize(new StringReader(xml))!;
-    return options.GetProperty("GlobalGps")!.GetValue(obj) + "/" + options.GetProperty("FactionGps")!.GetValue(obj);
+    return options.GetProperty("GlobalGps")!.GetValue(obj)
+        + "/"
+        + options.GetProperty("FactionGps")!.GetValue(obj);
 }
 void CheckGps(string xml, string wanted)
 {
     if (Gps(xml) != wanted)
-        throw new InvalidOperationException($"GPS sharing of {xml} should be {wanted}, got {Gps(xml)}.");
+        throw new InvalidOperationException(
+            $"GPS sharing of {xml} should be {wanted}, got {Gps(xml)}."
+        );
 }
 CheckGps("<ChatOptions />", "Deny/Confirm");
 CheckGps("<ChatOptions><AllowGlobalGps>true</AllowGlobalGps></ChatOptions>", "Allow/Confirm");

@@ -67,6 +67,7 @@ public sealed class ChatOptions
     public bool AllowGlobalGps { get; set; }
 
     public bool ShouldSerializeAllowGlobalGps() => false;
+
     public bool DirectMessageWithInteract { get; set; } = true;
     private MyKeys? quickChatKey;
 
