@@ -89,7 +89,7 @@ internal sealed partial class CommsPage
         );
 
         root.Heading("Keybinds", 0, 338, column);
-        root.Label("Open enhanced Comms", 0, 395, 286);
+        root.Label("Open Side Chat", 0, 395, 286);
         root.Label(CommsFeature.ChatBindingLabel, 354, 395, 139);
         root.Label("Uses the game’s Chat Screen binding in Controls.", 0, 422, column, 0.63f);
         root.Label("Open HUD quick chat", 0, 471, 286);

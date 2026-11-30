@@ -99,8 +99,9 @@ class Client(RemoteAPI):
         wait(lambda: self.screen() == "MyGuiScreenTerminal", "K did not open Terminal")
 
     def enhanced(self):
-        self.press("Enter")
-        wait(lambda: self.control("BetterChatDraft"), "Chat Screen did not open enhanced Comms")
+        self.terminal()
+        self.set("TerminalTabs", 5)
+        wait(lambda: self.control("BetterChatDraft"), "Terminal did not open enhanced Comms")
 
     def observe(self, message):
         return [row for row in self.read("chat/messages")["messages"] if row["Text"] == message]

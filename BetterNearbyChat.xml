@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<PluginData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="GitHubPlugin">
+    <Id>better-nearby-chat</Id>
+    <RepoId>viktor-ferenczi/se-better-terminal</RepoId>
+    <FriendlyName>Better Nearby Chat</FriendlyName>
+    <Author>Viktor Ferenczi</Author>
+    <Tooltip>Optional dedicated server companion for Better Terminal Side Chat</Tooltip>
+    <Description>Enables Nearby chat within 1 km in the same dedicated server session.</Description>
+    <SourceDirectories>
+        <Directory>ServerPlugin</Directory>
+        <Directory>ClientPlugin/NearbyProtocol</Directory>
+    </SourceDirectories>
+    <Runtimes>CoreCLR</Runtimes>
+    <Commit>TODO</Commit>
+</PluginData>

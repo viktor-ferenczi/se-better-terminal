@@ -125,6 +125,7 @@ internal sealed partial class ChatState
         );
     private readonly string directory = Path.Combine(MyFileSystem.UserDataPath, "BetterChat");
     private readonly List<ChatEntry> live = new();
+    private readonly List<ChatEntry> nearby = new();
     private readonly HashSet<ChatEntry> unread = new();
     private readonly Dictionary<(ChatChannel Channel, long Target), DateTime> lastViewed = new();
     private List<ChatEntry> saved = new();
@@ -145,6 +146,8 @@ internal sealed partial class ChatState
     internal ChatState() => Options = Load<ChatOptions>(OptionsPath) ?? new ChatOptions();
 
     internal ChatOptions Options { get; }
+    internal SideChatSession SideChat { get; private set; } = new();
+    internal IReadOnlyList<ChatEntry> Nearby => nearby;
     internal int Revision { get; private set; }
     internal bool CanPersist => scope != null;
     internal bool LogsEnabled => CanPersist && Options.LoggedScopes.Contains(scope);
@@ -251,7 +254,13 @@ internal sealed partial class ChatState
         MyGuiSandbox.AddScreen(box);
     }
 
-    internal bool Send(ChatChannel channel, long target, string draft, out string error)
+    internal bool Send(
+        ChatChannel channel,
+        long target,
+        string draft,
+        out string error,
+        bool chatCommands = true
+    )
     {
         error = null;
         if (string.IsNullOrWhiteSpace(draft))
@@ -261,7 +270,7 @@ internal sealed partial class ChatState
             error = "Messages can contain up to 200 characters.";
             return false;
         }
-        var gps = GpsRule(channel, draft, chatCommands: true);
+        var gps = GpsRule(channel, draft, chatCommands);
         if (gps.Rule == GpsSharing.Deny)
         {
             error = GpsWarning(gps.Channel);
@@ -275,7 +284,7 @@ internal sealed partial class ChatState
 
         var player = session.LocalHumanPlayer;
         var chat = session.ChatSystem;
-        if (chat.CommandSystem.CanHandle(draft))
+        if (chatCommands && chat.CommandSystem.CanHandle(draft))
         {
             MyHud.Chat.ShowMessage(player.PlatformDisplayName, draft);
             chat.CommandSystem.Handle(draft);
@@ -283,7 +292,10 @@ internal sealed partial class ChatState
         }
 
         var sendToOthers = true;
-        MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, draft, ref sendToOthers);
+        // An explicitly addressed Direct reply must go through Keen's native
+        // whisper route, including when its text looks like a chat command.
+        if (chatCommands || channel != ChatChannel.Private)
+            MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, draft, ref sendToOthers);
         if (sendToOthers)
         {
             if (MyMultiplayer.Static is { } multiplayer)
@@ -335,6 +347,8 @@ internal sealed partial class ChatState
             live.Clear();
             unread.Clear();
             lastViewed.Clear();
+            SideChat = new SideChatSession();
+            nearby.Clear();
             ResetHudReads();
             native.Clear();
             nativeSeeded = false;
@@ -392,6 +406,23 @@ internal sealed partial class ChatState
         ChatMessageCustomData? custom
     )
     {
+        if (
+            channel == ChatChannel.Private
+            && !custom.HasValue
+            && session == MySession.Static
+            && OwnIdentity != 0
+            && target == OwnIdentity
+            && platformId != 0
+            && platformId != account
+            && session.Players.TryGetIdentityId(platformId) is var peer
+            && peer != 0
+            && peer != OwnIdentity
+        )
+        {
+            SideChat.Arrived(peer, PlayerName(peer));
+            CommsFeature.NotifySideChat(peer);
+        }
+
         // Keen's HUD stores the normal multiplayer transcript. In a local transport
         // session without an active game service its handler exits before recording.
         if (
@@ -489,6 +520,8 @@ internal sealed partial class ChatState
         Detach();
         session = null;
         history = null;
+        SideChat = new SideChatSession();
+        nearby.Clear();
     }
 
     internal void ReleaseRetiredAvatars() => avatars.Update();
@@ -499,6 +532,22 @@ internal sealed partial class ChatState
         || channel == ChatChannel.BroadcastController
         || channel == ChatChannel.Faction
         || channel == ChatChannel.Private;
+
+    internal void AddNearby(long sender, string name, string text)
+    {
+        nearby.Add(
+            new ChatEntry
+            {
+                Sender = sender,
+                Author = name,
+                Text = text,
+                Timestamp = DateTime.UtcNow,
+            }
+        );
+        if (nearby.Count > 140)
+            nearby.RemoveAt(0);
+        Revision++;
+    }
 
     internal IEnumerable<ChatEntry> Conversation(ChatChannel channel, long target)
     {

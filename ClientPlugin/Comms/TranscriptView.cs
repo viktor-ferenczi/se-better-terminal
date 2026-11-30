@@ -44,7 +44,7 @@ internal sealed partial class CommsPage
         new Color(235, 214, 191),
     };
 
-    private static Color AuthorColor(string username)
+    internal static Color AuthorColor(string username)
     {
         // Ordinal FNV-1a over UTF-16 code units. String.GetHashCode is process-dependent.
         var hash = 2166136261u;
@@ -595,7 +595,7 @@ internal sealed partial class CommsPage
         }
     }
 
-    private sealed class SelectableMessage : MyGuiControlMultilineText
+    internal sealed class SelectableMessage : MyGuiControlMultilineText
     {
         private const float BodyScale = 0.70f;
         private const string BlankTexture = "Textures\\GUI\\Blank.dds";

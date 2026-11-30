@@ -20,6 +20,8 @@ namespace ClientPlugin.Comms;
 internal static partial class CommsFeature
 {
     private static bool wasEnabled;
+    private static NearbyChat nearby;
+    private static MyHudNotification whisperNotice;
     internal static ChatState State { get; private set; }
     internal static bool Enabled => State != null && Config.Current.EnableEnhancedComms;
     internal static string ChatBindingLabel =>
@@ -29,15 +31,47 @@ internal static partial class CommsFeature
             .ToString()
         ?? "Unbound";
 
-    internal static void Initialize() => State = new ChatState();
+    internal static void Initialize()
+    {
+        State = new ChatState();
+        nearby = new NearbyChat(State);
+    }
+
+    internal static void NotifySideChat(long peer)
+    {
+        if (MyScreenManager.GetScreenWithFocus() is not MyGuiScreenGamePlay)
+            return;
+        var name = State.SideChat.Name(peer);
+        var message = $"Whisper from {name} · {ChatBindingLabel} opens Side Chat";
+        ClearWhisperNotice();
+        whisperNotice = new MyHudNotification(MyStringId.GetOrCompute(message), 5000, "Blue");
+        MyHud.Notifications.Add(whisperNotice);
+    }
+
+    private static void ClearWhisperNotice()
+    {
+        if (whisperNotice == null)
+            return;
+        MyHud.Notifications?.Remove(whisperNotice);
+        whisperNotice = null;
+    }
 
     internal static void Update()
     {
         var enabled = Enabled;
+        if (MyScreenManager.GetScreenWithFocus() is not MyGuiScreenGamePlay)
+            ClearWhisperNotice();
         if (enabled)
+        {
             State.Update();
+            nearby.Update();
+        }
         else if (wasEnabled)
+        {
+            ClearWhisperNotice();
+            nearby.Reset();
             State.Suspend();
+        }
         else
             State?.ReleaseRetiredAvatars();
         wasEnabled = enabled;
@@ -47,6 +81,9 @@ internal static partial class CommsFeature
     internal static void Shutdown()
     {
         PlayerInteract.ClearHighlight();
+        ClearWhisperNotice();
+        nearby?.Reset();
+        nearby = null;
         State?.Suspend();
         State = null;
         wasEnabled = false;
@@ -212,13 +249,10 @@ internal static partial class CommsFeature
             )
                 return false;
 
-            var session = MySession.Static;
-            MyGuiScreenTerminal.Show(
-                MyTerminalPageEnum.Comms,
-                session.LocalCharacter,
-                session.ControlledEntity.Entity
-            );
-            return !MyGuiScreenTerminal.IsOpen;
+            State.Update(forceHistory: true);
+            ClearWhisperNotice();
+            MyGuiSandbox.AddScreen(new SideChatScreen(State, nearby));
+            return false;
         }
     }
 
