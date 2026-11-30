@@ -19,9 +19,11 @@ your existing chat settings and history.
 
 Side Chat stays on the gameplay HUD and shows the most recently selected public
 channel. Use the game's **Chat Screen** binding to enter compose mode.
-Hover over **Faction**, **Global** and **Nearby** for their names and status.
+Hover over **Global**, **Faction** and **Nearby** for their names and status.
 Press **Enter** or click the paper plane to send. In the Side Chat composer,
 **Shift+Enter** inserts a line break and **Ctrl+Enter** opens **Terminal → Comms**.
+**Ctrl+PageUp** and **Ctrl+PageDown** cycle the channel tabs and wrap at the
+ends. From a Direct conversation, cycling starts from the last public tab.
 The editor shows the line at the caret and keeps the full draft with its
 conversation. Up and Down move between draft lines. Escape or a successful
 send returns input to gameplay and hides the editor and Send button.

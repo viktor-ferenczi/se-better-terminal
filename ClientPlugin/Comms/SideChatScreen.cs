@@ -45,8 +45,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     };
     private static readonly SideChatAudience[] Channels =
     {
-        SideChatAudience.Faction,
         SideChatAudience.Global,
+        SideChatAudience.Faction,
         SideChatAudience.Nearby,
     };
     private readonly bool composing;
@@ -93,9 +93,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         panel = new CommsSurface(Width, Height) { Name = "BetterSideChat" };
         Controls.Add(panel);
 
-        foreach (var audience in Channels)
+        for (var index = 0; index < Channels.Length; index++)
         {
-            var index = (int)audience;
+            var audience = Channels[index];
             channelButtons[index] = PutButton(
                 panel,
                 "BetterSideChat" + audience,
@@ -172,6 +172,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var shortcuts = new MyToolTips("Enter - Send Message");
         shortcuts.AddToolTip("Shift+Enter - New Line");
         shortcuts.AddToolTip("Ctrl+Enter - Open Comms");
+        shortcuts.AddToolTip("Ctrl+PageUp - Previous Channel Tab");
+        shortcuts.AddToolTip("Ctrl+PageDown - Next Channel Tab");
         send.SetToolTip(shortcuts);
         feedback = panel.Label("", Margin, 174, ContentWidth, 0.62f);
         feedback.Name = "BetterSideChatFeedback";
@@ -213,28 +215,35 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     public override void HandleInput(bool receivedFocusInThisUpdate)
     {
         var input = MyInput.Static;
-        if (
-            !receivedFocusInThisUpdate
-            && !draft.IsImeActive
-            && input.IsNewKeyPressed(MyKeys.Enter)
-            && !input.IsAnyAltKeyPressed()
-        )
+        var shift = input.IsAnyShiftKeyPressed();
+        var control = input.IsAnyCtrlKeyPressed();
+        if (!receivedFocusInThisUpdate && !draft.IsImeActive && !input.IsAnyAltKeyPressed())
         {
-            var shift = input.IsAnyShiftKeyPressed();
-            var control = input.IsAnyCtrlKeyPressed();
             if (control && !shift)
             {
-                if (
-                    CommsFeature.OpenTerminalComms(
-                        MySession.Static?.LocalCharacter,
-                        GameChannel(Selection.Audience),
-                        Selection.Target
+                var previous = input.IsNewKeyPressed(MyKeys.PageUp);
+                if (previous || input.IsNewKeyPressed(MyKeys.PageDown))
+                {
+                    // Direct conversations use the last selected public tab as the anchor.
+                    var index = Array.IndexOf(Channels, session.PublicSelection.Audience);
+                    var next = (index + (previous ? -1 : 1) + Channels.Length) % Channels.Length;
+                    SelectChannel(Channels[next]);
+                    return;
+                }
+                if (input.IsNewKeyPressed(MyKeys.Enter))
+                {
+                    if (
+                        CommsFeature.OpenTerminalComms(
+                            MySession.Static?.LocalCharacter,
+                            GameChannel(Selection.Audience),
+                            Selection.Target
+                        )
                     )
-                )
-                    CloseScreenNow();
-                return;
+                        CloseScreenNow();
+                    return;
+                }
             }
-            if (draft.HasFocus && !control)
+            if (draft.HasFocus && !control && input.IsNewKeyPressed(MyKeys.Enter))
             {
                 if (shift)
                     draft.InsertChar(compositionEnd: true, '\n');
@@ -337,9 +346,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private void UpdateChannelButtons()
     {
-        foreach (var audience in Channels)
+        for (var index = 0; index < Channels.Length; index++)
         {
-            var button = channelButtons[(int)audience];
+            var audience = Channels[index];
+            var button = channelButtons[index];
             button.Checked = Selection.Audience == audience;
             var title = audience switch
             {
