@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Serialization;
 using HarmonyLib;
 using Sandbox.Engine.Multiplayer;
@@ -13,6 +14,7 @@ using Sandbox.Game.GameSystems.Chat;
 using Sandbox.Game.Gui;
 using Sandbox.Game.Multiplayer;
 using Sandbox.Game.World;
+using Sandbox.Graphics.GUI;
 using Sandbox.ModAPI;
 using VRage.FileSystem;
 using VRage.Game.ModAPI;
@@ -31,6 +33,13 @@ public enum OpeningView
     RememberLast,
 }
 
+public enum GpsSharing
+{
+    Allow,
+    Deny,
+    Confirm,
+}
+
 public enum Presence
 {
     Online,
@@ -44,7 +53,8 @@ public sealed class ChatOptions
     public bool CtrlEnter { get; set; }
     public bool CompactTranscript { get; set; }
     public bool ShowUnreadDots { get; set; } = true;
-    public bool AllowGlobalGps { get; set; }
+    public GpsSharing GlobalGps { get; set; } = GpsSharing.Confirm;
+    public GpsSharing FactionGps { get; set; } = GpsSharing.Confirm;
     public bool DirectMessageWithInteract { get; set; } = true;
     private MyKeys? quickChatKey;
 
@@ -92,13 +102,22 @@ internal sealed class ChatPlayer
     internal double? Distance { get; set; }
 }
 
+// Kept apart from ChatState, so it works without a running game.
+internal static class GpsText
+{
+    private static readonly Regex Pattern = new(
+        @"GPS:[^:]{0,32}:[\d\.-]*:[\d\.-]*:[\d\.-]*:(?:#[A-Fa-f0-9]{6}(?:[A-Fa-f0-9]{2})?:)?"
+    );
+
+    // Start and length of each GPS coordinate in the text.
+    internal static IEnumerable<(int Start, int Length)> Spans(string text) =>
+        Pattern.Matches(text).Cast<Match>().Select(match => (match.Index, match.Length));
+}
+
 internal sealed partial class ChatState
 {
     private const int SavedLimit = 4000;
     internal const int TextLimit = 200;
-    internal const string GpsWarning =
-        "Global GPS sharing is off. Remove the coordinates or choose another conversation.";
-
     private static readonly AccessTools.FieldRef<object, MyGameServerItem> ServerItem =
         AccessTools.FieldRefAccess<MyGameServerItem>(
             AccessTools.TypeByName("Sandbox.Engine.Multiplayer.MyMultiplayerClient"),
@@ -149,10 +168,18 @@ internal sealed partial class ChatState
         return MyGpsCollection.ParseOneGPS(text, new StringBuilder(), ref coordinates);
     }
 
-    internal bool BlocksGps(ChatChannel channel, string text, bool chatCommands = false)
+    internal static string GpsWarning(ChatChannel channel) =>
+        $"{channel} GPS sharing is off. Remove the coordinates or choose another conversation.";
+
+    // The rule for sending this text, and the channel it would go to.
+    internal (GpsSharing Rule, ChatChannel Channel) GpsRule(
+        ChatChannel channel,
+        string text,
+        bool chatCommands = false
+    )
     {
-        if (Options.AllowGlobalGps || !HasGps(text))
-            return false;
+        if (!HasGps(text))
+            return (GpsSharing.Allow, channel);
 
         if (chatCommands)
         {
@@ -164,17 +191,65 @@ internal sealed partial class ChatState
                 StringSplitOptions.RemoveEmptyEntries
             )[0];
             if (first == "/g")
-                return true;
-            if (first == "/f" || first == "/w")
-                return false;
+                channel = ChatChannel.Global;
+            else if (first == "/f")
+                channel = ChatChannel.Faction;
+            else if (first == "/w")
+                channel = ChatChannel.Private;
         }
-        return channel == ChatChannel.Global;
+        var rule = channel switch
+        {
+            ChatChannel.Global => Options.GlobalGps,
+            ChatChannel.Faction => Options.FactionGps,
+            _ => GpsSharing.Allow,
+        };
+        return (rule, channel);
     }
 
-    internal static void NotifyGpsBlocked() =>
+    internal static void NotifyGpsBlocked(ChatChannel channel) =>
         MyHud.Notifications.Add(
-            new MyHudNotification(MyStringId.GetOrCompute(GpsWarning), 4500, "Red")
+            new MyHudNotification(MyStringId.GetOrCompute(GpsWarning(channel)), 4500, "Red")
         );
+
+    // Asks before a message with coordinates goes out, with the coordinates highlighted.
+    internal static void ConfirmGps(string text, ChatChannel channel, Action send)
+    {
+        var intro = $"This message shares GPS coordinates in {channel} chat:\n\n";
+        const string question = "\n\nSend it?";
+        MyGuiScreenMessageBox Create(Vector2? size) =>
+            MyGuiSandbox.CreateMessageBox(
+                MyMessageBoxStyleEnum.Info,
+                MyMessageBoxButtonsType.YES_NO,
+                new StringBuilder(intro + text + question),
+                new StringBuilder("Share GPS coordinates?"),
+                callback: result =>
+                {
+                    if (result == MyGuiScreenMessageBox.ResultEnum.YES)
+                        send();
+                },
+                focusedResult: MyGuiScreenMessageBox.ResultEnum.NO,
+                size: size
+            );
+
+        // The stock box has no room for the longest message between its caption and buttons.
+        var box = Create(Create(null).Size + new Vector2(0f, 0.2f));
+        var body = box.Controls.OfType<MyGuiControlMultilineText>().First();
+        var font = body.Font;
+        var scale = body.TextScale;
+        var plain = Vector4.One;
+        var highlight = Color.Yellow.ToVector4();
+        body.Clear();
+        body.AppendText(intro, font, scale, plain);
+        var position = 0;
+        foreach (var (start, length) in GpsText.Spans(text))
+        {
+            body.AppendText(text.Substring(position, start - position), font, scale, plain);
+            body.AppendText(text.Substring(start, length), font, scale, highlight);
+            position = start + length;
+        }
+        body.AppendText(text.Substring(position) + question, font, scale, plain);
+        MyGuiSandbox.AddScreen(box);
+    }
 
     internal bool Send(ChatChannel channel, long target, string draft, out string error)
     {
@@ -186,9 +261,10 @@ internal sealed partial class ChatState
             error = "Messages can contain up to 200 characters.";
             return false;
         }
-        if (BlocksGps(channel, draft, chatCommands: true))
+        var gps = GpsRule(channel, draft, chatCommands: true);
+        if (gps.Rule == GpsSharing.Deny)
         {
-            error = GpsWarning;
+            error = GpsWarning(gps.Channel);
             return false;
         }
         if (!CanSend(channel, target))

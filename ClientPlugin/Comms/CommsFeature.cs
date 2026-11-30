@@ -231,6 +231,9 @@ internal static partial class CommsFeature
         && MySession.Static?.LocalCharacter != null
         && MySession.Static.ControlledEntity != null;
 
+    // Set while a send the player confirmed runs the original method again.
+    private static bool gpsConfirmed;
+
     [HarmonyPatch]
     private static class StockTerminalGps
     {
@@ -238,20 +241,55 @@ internal static partial class CommsFeature
             AccessTools.Method("Sandbox.Game.Gui.MyTerminalChatController:SendMessage");
 
         private static bool Prefix(
+            object __instance,
+            MethodBase __originalMethod,
             MyGuiControlTextbox ___m_chatbox,
             MyGuiControlListbox ___m_playerList,
+            MyGuiControlListbox ___m_factionList,
             MyGuiControlListbox.Item ___m_globalItem
         )
         {
-            if (
-                !Enabled
-                || !ReferenceEquals(___m_playerList.SelectedItems.FirstOrDefault(), ___m_globalItem)
-                || !State.BlocksGps(ChatChannel.Global, ___m_chatbox.Text)
-            )
+            if (!Enabled || gpsConfirmed)
                 return true;
 
-            ChatState.NotifyGpsBlocked();
+            // The same choice of audience as in the game's SendMessage
+            ChatChannel channel;
+            var player = ___m_playerList.SelectedItems.FirstOrDefault();
+            if (player == null)
+                channel = ChatChannel.Faction;
+            else if (ReferenceEquals(player, ___m_globalItem))
+                channel = ChatChannel.Global;
+            else
+                return true;
+
+            var text = ___m_chatbox.Text;
+            switch (State.GpsRule(channel, text).Rule)
+            {
+                case GpsSharing.Allow:
+                    return true;
+                case GpsSharing.Deny:
+                    ChatState.NotifyGpsBlocked(channel);
+                    return false;
+            }
+            ChatState.ConfirmGps(
+                text,
+                channel,
+                () => SendConfirmed(() => __originalMethod.Invoke(__instance, null))
+            );
             return false;
+        }
+    }
+
+    private static void SendConfirmed(Action send)
+    {
+        gpsConfirmed = true;
+        try
+        {
+            send();
+        }
+        finally
+        {
+            gpsConfirmed = false;
         }
     }
 
@@ -261,19 +299,35 @@ internal static partial class CommsFeature
         private static MethodBase TargetMethod() =>
             AccessTools.Method("Sandbox.Game.Gui.MyGuiScreenChat:OnInputFieldActivated");
 
-        private static bool Prefix(object __instance, MyGuiControlTextbox __0, out bool __state)
+        private static bool Prefix(
+            object __instance,
+            MethodBase __originalMethod,
+            MyGuiControlTextbox __0,
+            out bool __state
+        )
         {
             __state = false;
             if (!Enabled)
                 return true;
             var chat = MySession.Static?.ChatSystem;
-            if (chat == null || !State.BlocksGps(chat.CurrentChannel, __0.Text, chatCommands: true))
+            var gps =
+                chat == null || gpsConfirmed
+                    ? (Rule: GpsSharing.Allow, Channel: ChatChannel.Global)
+                    : State.GpsRule(chat.CurrentChannel, __0.Text, chatCommands: true);
+            switch (gps.Rule)
             {
-                __state = HudReplyTracking.BeginSubmit(__instance);
-                return true;
+                case GpsSharing.Allow:
+                    __state = HudReplyTracking.BeginSubmit(__instance);
+                    return true;
+                case GpsSharing.Deny:
+                    ChatState.NotifyGpsBlocked(gps.Channel);
+                    return false;
             }
-
-            ChatState.NotifyGpsBlocked();
+            ChatState.ConfirmGps(
+                __0.Text,
+                gps.Channel,
+                () => SendConfirmed(() => __originalMethod.Invoke(__instance, new object[] { __0 }))
+            );
             return false;
         }
 

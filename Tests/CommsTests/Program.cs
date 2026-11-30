@@ -117,6 +117,40 @@ CheckOptions(
 Console.WriteLine(
     "PASS fresh, missing, explicit old-default, and partially specified XML settings"
 );
+string Gps(string xml)
+{
+    var obj = serializer.Deserialize(new StringReader(xml))!;
+    return options.GetProperty("GlobalGps")!.GetValue(obj)
+        + "/"
+        + options.GetProperty("FactionGps")!.GetValue(obj);
+}
+void CheckGps(string xml, string wanted)
+{
+    if (Gps(xml) != wanted)
+        throw new InvalidOperationException(
+            $"GPS sharing of {xml} should be {wanted}, got {Gps(xml)}."
+        );
+}
+CheckGps("<ChatOptions />", "Confirm/Confirm");
+CheckGps(
+    "<ChatOptions><GlobalGps>Allow</GlobalGps><FactionGps>Deny</FactionGps></ChatOptions>",
+    "Allow/Deny"
+);
+Console.WriteLine("PASS GPS sharing defaults and saved rules");
+
+var spans = plugin
+    .GetType("ClientPlugin.Comms.GpsText", true)!
+    .GetMethod("Spans", BindingFlags.Static | BindingFlags.NonPublic)!;
+const string shared = "meet at GPS:Base:1:-2.5:3: or GPS:Mine:4:5:6:#FF75C9F1: ok";
+var found = string.Join(
+    "|",
+    ((System.Collections.IEnumerable)spans.Invoke(null, [shared])!)
+        .Cast<System.Runtime.CompilerServices.ITuple>()
+        .Select(span => shared.Substring((int)span[0]!, (int)span[1]!))
+);
+if (found != "GPS:Base:1:-2.5:3:|GPS:Mine:4:5:6:#FF75C9F1:")
+    throw new InvalidOperationException("Unexpected GPS highlights: " + found);
+Console.WriteLine("PASS GPS coordinates to highlight, plain and colored");
 Console.WriteLine("Steam API requests were not invoked. Live retrieval belongs to human review.");
 
 var art = plugin.GetType("ClientPlugin.Comms.ChatArt", true)!;
