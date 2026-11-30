@@ -38,3 +38,20 @@ dotnet run --project Tests/CommsTests/CommsTests.csproj -c Release -- \
 
 The binding checks do not require a Steam login. Use a real online Steam
 contact to check avatar retrieval in an authenticated client.
+
+When Steam has no picture for a sender, it returns its gray "?". NPC bots
+with made-up Steam IDs and players without an avatar get that picture, and
+Comms shows their initials tile instead. CommsTests checks this against the
+blank avatars of the local Steam client (`graphics/avatar_*blank.png`).
+To see it in the game without Steam, load the `AvatarProbe` folder as a dev
+folder plugin next to Better Terminal in one isolated client. The probe
+answers Steamworks' avatar calls with Steam's blank picture, read as raw
+RGBA files (`avatar_32blank.rgba`, `avatar_64blank.rgba` and
+`avatar_184blank.rgba`) from the folder in `AVATARPROBE_BLANKS`. It also adds a
+Global message from "Taxi1" once a world is loaded. With the world open:
+
+```sh
+SE_REMOTE_URL=http://127.0.0.1:PORT python3 Tests/InGame/avatar_rig.py comms.png
+```
+
+It saves a screenshot of Comms and passes when Taxi1 got the initials tile.

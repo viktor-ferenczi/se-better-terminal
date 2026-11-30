@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<PluginData
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:type="GitHubPlugin"
+>
+  <!-- Test-only client plugin of avatar_rig.py. Never published to a hub. -->
+  <Id>7D2C4B91-0E3A-4F6B-8A15-2102AB0A7A12</Id>
+  <RepoId>viktor-ferenczi/se-better-terminal</RepoId>
+  <FriendlyName>Avatar Probe</FriendlyName>
+  <Author>CometWorks</Author>
+  <Tooltip>Stands in for Steam's avatars of an NPC, for Better Terminal's tests</Tooltip>
+  <Commit>TODO</Commit>
+</PluginData>

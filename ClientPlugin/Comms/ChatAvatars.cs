@@ -86,12 +86,246 @@ internal sealed class ChatAvatars
 
             size = (int)width;
             var rgba = new byte[size * size * 4];
-            if (TryImageRgba(handle, rgba))
+            if (TryImageRgba(handle, rgba) && !IsSteamPlaceholder(rgba, size))
                 for (var index = 3; index < rgba.Length; index += 4)
                     if (rgba[index] != 0)
                         return rgba;
             return null;
         }
+    }
+
+    // Steam answers with its gray "?" picture for an account without an
+    // avatar and for an id no Steam account has, like a server's NPC bots.
+    // Those senders get the initials tile instead. Each row is the mean gray
+    // of an 8x8 grid over the picture Steam serves at 32, 64 and 184 px.
+    private static readonly byte[][] SteamPlaceholders =
+    {
+        new byte[]
+        {
+            31,
+            29,
+            29,
+            29,
+            29,
+            29,
+            29,
+            31,
+            29,
+            33,
+            33,
+            33,
+            33,
+            33,
+            33,
+            29,
+            29,
+            33,
+            35,
+            154,
+            154,
+            35,
+            33,
+            29,
+            29,
+            33,
+            37,
+            57,
+            147,
+            38,
+            33,
+            29,
+            29,
+            33,
+            34,
+            66,
+            118,
+            34,
+            33,
+            29,
+            29,
+            33,
+            34,
+            61,
+            68,
+            34,
+            33,
+            29,
+            29,
+            33,
+            33,
+            45,
+            48,
+            33,
+            33,
+            29,
+            31,
+            29,
+            29,
+            29,
+            29,
+            29,
+            29,
+            31,
+        },
+        new byte[]
+        {
+            30,
+            31,
+            31,
+            31,
+            31,
+            31,
+            31,
+            30,
+            31,
+            34,
+            34,
+            43,
+            40,
+            34,
+            34,
+            31,
+            31,
+            34,
+            54,
+            167,
+            168,
+            41,
+            34,
+            31,
+            31,
+            34,
+            41,
+            45,
+            160,
+            43,
+            34,
+            31,
+            31,
+            34,
+            34,
+            91,
+            107,
+            34,
+            34,
+            31,
+            31,
+            34,
+            34,
+            73,
+            60,
+            34,
+            34,
+            31,
+            31,
+            34,
+            34,
+            51,
+            45,
+            34,
+            34,
+            31,
+            30,
+            31,
+            31,
+            31,
+            31,
+            31,
+            31,
+            30,
+        },
+        new byte[]
+        {
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            45,
+            46,
+            34,
+            34,
+            34,
+            34,
+            34,
+            72,
+            203,
+            207,
+            72,
+            34,
+            34,
+            34,
+            34,
+            51,
+            53,
+            179,
+            87,
+            34,
+            34,
+            34,
+            34,
+            34,
+            107,
+            151,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            100,
+            86,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            63,
+            57,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+            34,
+        },
+    };
+
+    internal static bool IsSteamPlaceholder(byte[] rgba, int size)
+    {
+        var sums = new int[64];
+        var counts = new int[64];
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var offset = (y * size + x) * 4;
+            int r = rgba[offset],
+                g = rgba[offset + 1],
+                b = rgba[offset + 2];
+            // The placeholder is gray, so a colored pixel means a real avatar.
+            if (Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) > 16)
+                return false;
+            var cell = y * 8 / size * 8 + x * 8 / size;
+            sums[cell] += r + g + b;
+            counts[cell] += 3;
+        }
+        return SteamPlaceholders.Any(reference =>
+            Enumerable
+                .Range(0, 64)
+                .All(cell => Math.Abs(sums[cell] / counts[cell] - reference[cell]) <= 24)
+        );
     }
 
     private readonly Dictionary<ulong, Avatar> avatars = new();

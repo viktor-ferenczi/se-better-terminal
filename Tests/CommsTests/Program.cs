@@ -154,3 +154,164 @@ foreach (var size in new[] { 64, 128 })
         $"PASS {size}px RGBA is masked in place, with original interior pixels and transparent corners"
     );
 }
+
+// Steam's gray "?" stands for no avatar (SE-2102): NPC bots and players
+// without one get the initials tile. Read Steam's own pictures, if installed.
+var placeholder = avatarType.GetMethod(
+    "IsSteamPlaceholder",
+    BindingFlags.Static | BindingFlags.NonPublic
+)!;
+bool IsPlaceholder(byte[] rgba, int size) => (bool)placeholder.Invoke(null, [rgba, size])!;
+
+var steamFolder = new[]
+{
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".steam/steam"),
+    @"C:\Program Files (x86)\Steam",
+}.FirstOrDefault(folder => File.Exists(Path.Combine(folder, "graphics/avatar_184blank.png")));
+if (steamFolder == null)
+    Console.WriteLine("SKIP Steam's blank avatars: no Steam install found");
+else
+{
+    foreach (var size in new[] { 32, 64, 184 })
+    {
+        var (rgba, width) = Png.Read(Path.Combine(steamFolder, $"graphics/avatar_{size}blank.png"));
+        if (width != size || !IsPlaceholder(rgba, width))
+            throw new InvalidOperationException(
+                $"Steam's {size}px blank avatar was not recognized."
+            );
+        Console.WriteLine($"PASS Steam's {size}px blank avatar falls back to initials");
+    }
+    var cache = Path.Combine(steamFolder, "config/avatarcache");
+    foreach (var file in Directory.Exists(cache) ? Directory.GetFiles(cache, "*.png") : [])
+    {
+        var (rgba, width) = Png.Read(file);
+        if (IsPlaceholder(rgba, width))
+            throw new InvalidOperationException($"Real avatar {file} was taken for Steam's blank.");
+        Console.WriteLine($"PASS real avatar {Path.GetFileName(file)} is kept");
+    }
+}
+
+foreach (var size in new[] { 32, 64, 184 })
+{
+    var plain = new byte[size * size * 4];
+    for (var index = 0; index < plain.Length; index++)
+        plain[index] = (byte)(index % 4 == 3 ? 255 : 34);
+    if (IsPlaceholder(plain, size))
+        throw new InvalidOperationException(
+            $"A plain dark {size}px avatar was taken for Steam's blank."
+        );
+}
+Console.WriteLine("PASS a plain dark gray avatar is kept");
+
+// Enough of PNG for Steam's avatars: 8 bits per channel, palette, gray,
+// RGB or RGBA, not interlaced.
+static class Png
+{
+    internal static (byte[] Rgba, int Width) Read(string path)
+    {
+        var data = File.ReadAllBytes(path);
+        int Int(int at) => data[at] << 24 | data[at + 1] << 16 | data[at + 2] << 8 | data[at + 3];
+        int width = 0,
+            height = 0,
+            type = 0;
+        byte[] palette = [],
+            alpha = [];
+        var packed = new MemoryStream();
+        for (var at = 8; at < data.Length; )
+        {
+            var length = Int(at);
+            var chunk = System.Text.Encoding.ASCII.GetString(data, at + 4, 4);
+            var body = data.AsSpan(at + 8, length);
+            switch (chunk)
+            {
+                case "IHDR":
+                    (width, height, type) = (Int(at + 8), Int(at + 12), body[9]);
+                    if (body[8] != 8 || body[12] != 0)
+                        throw new NotSupportedException($"{path}: not 8-bit, or interlaced");
+                    break;
+                case "PLTE":
+                    palette = body.ToArray();
+                    break;
+                case "tRNS":
+                    alpha = body.ToArray();
+                    break;
+                case "IDAT":
+                    packed.Write(body);
+                    break;
+            }
+            at += 12 + length;
+        }
+
+        var channels = type switch
+        {
+            0 or 3 => 1,
+            2 => 3,
+            6 => 4,
+            _ => throw new NotSupportedException($"{path}: color type {type}"),
+        };
+        packed.Position = 0;
+        var raw = new MemoryStream();
+        new System.IO.Compression.ZLibStream(
+            packed,
+            System.IO.Compression.CompressionMode.Decompress
+        ).CopyTo(raw);
+        var bytes = raw.ToArray();
+        var stride = width * channels;
+        var pixels = new byte[height * stride];
+        for (var y = 0; y < height; y++)
+        {
+            var filter = bytes[y * (stride + 1)];
+            for (var x = 0; x < stride; x++)
+            {
+                var value = bytes[y * (stride + 1) + 1 + x];
+                int left = x >= channels ? pixels[y * stride + x - channels] : 0,
+                    up = y > 0 ? pixels[(y - 1) * stride + x] : 0,
+                    corner = x >= channels && y > 0 ? pixels[(y - 1) * stride + x - channels] : 0;
+                var p = left + up - corner;
+                var paeth =
+                    Math.Abs(p - left) <= Math.Abs(p - up)
+                    && Math.Abs(p - left) <= Math.Abs(p - corner)
+                        ? left
+                    : Math.Abs(p - up) <= Math.Abs(p - corner) ? up
+                    : corner;
+                pixels[y * stride + x] = (byte)(
+                    value
+                    + filter switch
+                    {
+                        1 => left,
+                        2 => up,
+                        3 => (left + up) / 2,
+                        4 => paeth,
+                        _ => 0,
+                    }
+                );
+            }
+        }
+
+        var rgba = new byte[width * height * 4];
+        for (var index = 0; index < width * height; index++)
+        {
+            var source = pixels.AsSpan(index * channels, channels);
+            var target = rgba.AsSpan(index * 4, 4);
+            switch (type)
+            {
+                case 3:
+                    palette.AsSpan(source[0] * 3, 3).CopyTo(target);
+                    target[3] = source[0] < alpha.Length ? alpha[source[0]] : (byte)255;
+                    break;
+                case 0:
+                    target[0] = target[1] = target[2] = source[0];
+                    target[3] = 255;
+                    break;
+                case 2:
+                    source.CopyTo(target);
+                    target[3] = 255;
+                    break;
+                default:
+                    source.CopyTo(target);
+                    break;
+            }
+        }
+        return (rgba, width);
+    }
+}
