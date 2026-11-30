@@ -53,21 +53,8 @@ public sealed class ChatOptions
     public bool CtrlEnter { get; set; }
     public bool CompactTranscript { get; set; }
     public bool ShowUnreadDots { get; set; } = true;
-    private GpsSharing? globalGps;
-
-    public GpsSharing GlobalGps
-    {
-        get => globalGps ?? (AllowGlobalGps ? GpsSharing.Allow : GpsSharing.Confirm);
-        set => globalGps = value;
-    }
-
+    public GpsSharing GlobalGps { get; set; } = GpsSharing.Confirm;
     public GpsSharing FactionGps { get; set; } = GpsSharing.Confirm;
-
-    // Settings saved with the Global only checkbox have this instead of GlobalGps.
-    public bool AllowGlobalGps { get; set; }
-
-    public bool ShouldSerializeAllowGlobalGps() => false;
-
     public bool DirectMessageWithInteract { get; set; } = true;
     private MyKeys? quickChatKey;
 

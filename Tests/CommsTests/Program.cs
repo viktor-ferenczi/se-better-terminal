@@ -132,25 +132,11 @@ void CheckGps(string xml, string wanted)
         );
 }
 CheckGps("<ChatOptions />", "Confirm/Confirm");
-CheckGps("<ChatOptions><AllowGlobalGps>true</AllowGlobalGps></ChatOptions>", "Allow/Confirm");
-CheckGps("<ChatOptions><AllowGlobalGps>false</AllowGlobalGps></ChatOptions>", "Confirm/Confirm");
 CheckGps(
-    "<ChatOptions><AllowGlobalGps>true</AllowGlobalGps><GlobalGps>Confirm</GlobalGps><FactionGps>Deny</FactionGps></ChatOptions>",
-    "Confirm/Deny"
+    "<ChatOptions><GlobalGps>Allow</GlobalGps><FactionGps>Deny</FactionGps></ChatOptions>",
+    "Allow/Deny"
 );
-var written = new StringWriter();
-serializer.Serialize(
-    written,
-    serializer.Deserialize(
-        new StringReader("<ChatOptions><AllowGlobalGps>true</AllowGlobalGps></ChatOptions>")
-    )!
-);
-if (
-    written.ToString().Contains("AllowGlobalGps")
-    || !written.ToString().Contains("<GlobalGps>Allow</GlobalGps>")
-)
-    throw new InvalidOperationException("The old Global GPS checkbox was not converted on save.");
-Console.WriteLine("PASS GPS sharing defaults, the old Global checkbox and its conversion on save");
+Console.WriteLine("PASS GPS sharing defaults and saved rules");
 
 var spans = plugin
     .GetType("ClientPlugin.Comms.GpsText", true)!
