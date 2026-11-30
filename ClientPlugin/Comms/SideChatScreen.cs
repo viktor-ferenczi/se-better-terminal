@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using BetterTerminal.Nearby;
 using Sandbox;
 using Sandbox.Game.Gui;
+using Sandbox.Game.World;
 using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
 using VRage.Game;
@@ -41,7 +41,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private readonly bool composing;
     private readonly ChatState state;
     private readonly SideChatSession session;
-    private readonly NearbyChat nearby;
     private readonly CommsSurface panel;
     private readonly CommsSurface direct;
     private readonly CommsSurface history;
@@ -49,6 +48,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private readonly List<(ChatEntry Entry, float Top, float Bottom)> rowBounds = new();
     private readonly MyGuiControlLabel recipient;
     private readonly MyGuiControlLabel feedback;
+    private readonly MyGuiControlButton send;
     private readonly CommsDraft draft;
     private MyGuiControlScrollablePanel scroll;
     private ChatEntry[] shown = Array.Empty<ChatEntry>();
@@ -69,12 +69,11 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     internal bool IsCurrentSession => state.SideChat == session;
 
-    internal SideChatScreen(ChatState state, NearbyChat nearby, bool composing = true)
+    internal SideChatScreen(ChatState state, bool composing = true)
         : base(GetPanelPosition(), null, Units(Width, Height))
     {
         this.composing = composing;
         this.state = state;
-        this.nearby = nearby;
         session = state.SideChat;
         EnabledBackgroundFade = false;
         CanHideOthers = false;
@@ -123,8 +122,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
         recipient = panel.Label("", Margin, 194, ContentWidth, 0.65f, "White");
         recipient.Name = "BetterSideChatRecipient";
+        const float draftWidth = ContentWidth - ButtonSize - 6;
         draft = panel.Put(
-            new CommsDraft(Units(ContentWidth, 48), session.Draft(Selection), HudOpacity),
+            new CommsDraft(Units(draftWidth, 48), session.Draft(Selection), HudOpacity),
             Margin,
             214
         );
@@ -137,6 +137,19 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             sendError = null;
             UpdateComposer();
         };
+        send = PutButton(
+            panel,
+            "BetterSideChatSend",
+            Margin + draftWidth + 6,
+            222,
+            () => pending = Submit
+        );
+        send.Icon = ChatArt.SendIcon();
+        send.ShowTooltipWhenDisabled = true;
+        var shortcuts = new MyToolTips("Enter - Send Message");
+        shortcuts.AddToolTip("Shift+Enter - New Line");
+        shortcuts.AddToolTip("Ctrl+Enter - Open Comms");
+        send.SetToolTip(shortcuts);
         feedback = panel.Label("", Margin, 174, ContentWidth, 0.62f);
         feedback.Name = "BetterSideChatFeedback";
 
@@ -179,19 +192,35 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var input = MyInput.Static;
         if (
             !receivedFocusInThisUpdate
-            && draft.HasFocus
             && !draft.IsImeActive
             && input.IsNewKeyPressed(MyKeys.Enter)
             && !input.IsAnyAltKeyPressed()
-            && !input.IsAnyShiftKeyPressed()
-            && !input.IsAnyCtrlKeyPressed()
         )
         {
-            if (string.IsNullOrWhiteSpace(session.Draft(Selection)))
-                CloseScreen();
-            else
-                Submit();
-            return;
+            var shift = input.IsAnyShiftKeyPressed();
+            var control = input.IsAnyCtrlKeyPressed();
+            if (control && !shift)
+            {
+                if (
+                    CommsFeature.OpenTerminalComms(
+                        MySession.Static?.LocalCharacter,
+                        GameChannel(Selection.Audience),
+                        Selection.Target
+                    )
+                )
+                    CloseScreenNow();
+                return;
+            }
+            if (draft.HasFocus && !control)
+            {
+                if (shift)
+                    draft.InsertChar(compositionEnd: true, '\n');
+                else if (string.IsNullOrWhiteSpace(session.Draft(Selection)))
+                    CloseScreen();
+                else
+                    Submit();
+                return;
+            }
         }
         base.HandleInput(receivedFocusInThisUpdate);
     }
@@ -274,9 +303,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     ? $"Faction · [{faction.Tag}] {faction.Name}"
                     : "Faction · Join a faction to send",
                 SideChatAudience.Global => "Global · All players",
-                SideChatAudience.Nearby => nearby.Available
-                    ? $"Nearby · Within {NearbyPacket.RadiusMetres / 1000} km"
-                    : "Nearby · Requires a compatible server companion",
+                SideChatAudience.Nearby => state.NearbyAvailable
+                    ? $"Nearby · Whisper to visible players within {ChatState.NearbyRadiusMetres / 1000} km"
+                    : "Nearby · Needs multiplayer and a known local position",
                 _ => audience.ToString(),
             };
             if (button.Checked)
@@ -453,7 +482,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private string EmptyText() =>
         Selection.Audience switch
         {
-            SideChatAudience.Nearby => "Nearby messages appear here.",
+            SideChatAudience.Nearby => "Nearby sends appear here. Replies are Direct whispers.",
             _ => "No recent messages.",
         };
 
@@ -471,13 +500,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var (audience, target) = Selection;
         return audience switch
         {
-            SideChatAudience.Direct when target == 0 => "Direct replies go to the selected player.",
-            SideChatAudience.Direct when !state.CanSend(ChatChannel.Private, target) =>
+            SideChatAudience.Direct when target == 0 =>
+                "No eligible sender. Choose a channel or a whisper.",
+            SideChatAudience.Direct when !state.CanSideWhisper(target) =>
                 "This player is unavailable.",
             SideChatAudience.Faction when !state.CanSend(ChatChannel.Faction, target) =>
                 "Join a faction to use faction chat.",
-            SideChatAudience.Nearby when !nearby.Available =>
-                "Nearby requires a compatible server companion.",
+            SideChatAudience.Nearby when !state.NearbyAvailable =>
+                "Nearby needs multiplayer and a known local position.",
             _ when !state.CanSend(ChatChannel.Global, 0) => "Text chat is unavailable.",
             _ => null,
         };
@@ -493,14 +523,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             SideChatAudience.Faction
                 when state.Faction is { } faction && faction.FactionId == target =>
                 "Send to Faction · [" + faction.Tag + "] " + faction.Name,
-            SideChatAudience.Nearby => $"Send to Nearby · {NearbyPacket.RadiusMetres / 1000} km",
+            SideChatAudience.Nearby =>
+                $"Whisper to Nearby · {ChatState.NearbyRadiusMetres / 1000} km",
             _ => "Send to " + audience,
         };
         var text = session.Draft(Selection);
         var unavailable = Unavailable();
         var channel = GameChannel(audience);
-        var blocked =
-            channel.HasValue && state.GpsRule(channel.Value, text).Rule == GpsSharing.Deny;
+        var blocked = channel.HasValue && Rule(channel.Value, text) == GpsSharing.Deny;
         var status =
             unavailable
             ?? sendError
@@ -524,6 +554,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             && !blocked
             && !string.IsNullOrWhiteSpace(text)
             && text.Length <= ChatState.TextLimit;
+        send.Enabled = canSubmit;
     }
 
     private void Submit()
@@ -540,11 +571,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             return;
         }
 
-        if (channel.HasValue && state.GpsRule(channel.Value, text).Rule == GpsSharing.Confirm)
+        if (channel.HasValue && Rule(channel.Value, text) == GpsSharing.Confirm)
             ChatState.ConfirmGps(text, channel.Value, () => Send(key, text));
         else
             Send(key, text);
     }
+
+    private GpsSharing Rule(ChatChannel channel, string text) =>
+        state.GpsRule(channel, text, protectGlobalGps: CommsFeature.TerminalEnabled).Rule;
 
     private void Send((SideChatAudience Audience, long Target) key, string text)
     {
@@ -552,8 +586,15 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             return;
         var channel = GameChannel(key.Audience);
         var sent = channel.HasValue
-            ? state.Send(channel.Value, key.Target, text, out sendError, chatCommands: false)
-            : nearby.Send(text, out sendError);
+            ? state.Send(
+                channel.Value,
+                key.Target,
+                text,
+                out sendError,
+                chatCommands: false,
+                protectGlobalGps: CommsFeature.TerminalEnabled
+            )
+            : state.SendNearby(text, out sendError);
         if (sent)
         {
             if (session.Draft(key) == text)

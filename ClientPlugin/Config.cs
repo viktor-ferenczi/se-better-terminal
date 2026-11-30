@@ -32,6 +32,7 @@ namespace ClientPlugin
         private bool? legacyEnableEnhancedComms;
         private bool? enableTerminalComms;
         private bool? enableSideChat;
+        private bool sideChatReplyToLatest;
         private int sideChatBackgroundOpacity = 10;
 
         #endregion
@@ -75,6 +76,16 @@ namespace ClientPlugin
         {
             get => enableSideChat ?? legacyEnableEnhancedComms ?? true;
             set => SetField(ref enableSideChat, value);
+        }
+
+        [Checkbox(
+            label: "Side Chat opens latest sender",
+            description: "Open a private reply to the latest available sender when using Chat Screen"
+        )]
+        public bool SideChatReplyToLatest
+        {
+            get => sideChatReplyToLatest;
+            set => SetField(ref sideChatReplyToLatest, value);
         }
 
         [Slider(

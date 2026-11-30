@@ -1,127 +1,115 @@
 using System;
-using BetterTerminal.Nearby;
+using System.Collections.Generic;
 using Sandbox.Engine.Multiplayer;
+using Sandbox.Game.Entities.Character;
 using Sandbox.Game.Gui;
-using Sandbox.Game.World;
-using Sandbox.Graphics.GUI;
-using Sandbox.ModAPI;
+using VRage.Game.Entity;
 using VRage.Game.ModAPI;
+using VRage.Utils;
+using VRageMath;
 
 namespace ClientPlugin.Comms;
 
-internal sealed class NearbyChat
+internal sealed partial class ChatState
 {
-    private readonly ChatState state;
-    private IMyMultiplayer api;
-    private MyMultiplayerBase server;
-    private SideChatSession session;
-    private DateTime availableUntil;
-    private DateTime nextHello;
-    private DateTime nextSend;
+    internal const int NearbyRadiusMetres = 1000;
 
-    internal NearbyChat(ChatState state) => this.state = state;
+    internal bool NearbyAvailable =>
+        MyMultiplayer.Static != null
+        && CanSend(ChatChannel.Global, 0)
+        && TryPosition(session.ControlledEntity?.Entity ?? session.LocalCharacter, out _);
 
-    internal bool Available =>
-        server != null
-        && server == MyMultiplayer.Static
-        && session == state.SideChat
-        && DateTime.UtcNow < availableUntil;
-
-    internal void Update()
+    private static bool TryPosition(MyEntity entity, out Vector3D position)
     {
-        var current = MyMultiplayer.Static;
-        if (server != current || session != state.SideChat)
-            Reset();
-
-        if (current == null || current.IsServer || MySession.Static?.LocalHumanPlayer == null)
-            return;
-        if (api == null && MyAPIGateway.Multiplayer is { } multiplayer)
-        {
-            api = multiplayer;
-            server = current;
-            session = state.SideChat;
-            api.RegisterSecureMessageHandler(NearbyPacket.Channel, Receive);
-        }
-
-        var now = DateTime.UtcNow;
-        if (now >= nextHello && api != null)
-        {
-            nextHello = now.AddSeconds(10);
-            api.SendMessageToServer(NearbyPacket.Channel, NearbyPacket.Pack(NearbyOperation.Hello));
-        }
+        position = default;
+        if (
+            entity == null
+            || entity.Closed
+            || entity.MarkedForClose
+            || !entity.InScene
+            || entity is MyCharacter { IsDead: true }
+            || entity.PositionComp == null
+        )
+            return false;
+        position = entity.PositionComp.GetPosition();
+        return position.IsValid();
     }
 
-    internal void Reset()
+    private HashSet<long> NearbyRecipients(Vector3D origin)
     {
-        if (api != null)
+        var recipients = new HashSet<long>();
+        foreach (var candidate in session.Players.GetOnlinePlayers())
         {
-            if (Available)
-                api.SendMessageToServer(
-                    NearbyPacket.Channel,
-                    NearbyPacket.Pack(NearbyOperation.Leave)
-                );
-            api.UnregisterSecureMessageHandler(NearbyPacket.Channel, Receive);
+            if (
+                candidate.Identity?.IdentityId is not long identity
+                || RemotePlayer(identity) != candidate
+            )
+                continue;
+            var entity = candidate.Controller.ControlledEntity?.Entity ?? candidate.Character;
+            if (
+                TryPosition(entity, out var position)
+                && Vector3D.DistanceSquared(origin, position)
+                    <= NearbyRadiusMetres * NearbyRadiusMetres
+            )
+                recipients.Add(identity);
         }
-        api = null;
-        server = null;
-        session = null;
-        availableUntil = nextHello = nextSend = DateTime.MinValue;
+        return recipients;
     }
 
-    internal bool Send(string text, out string error)
+    internal bool SendNearby(string text, out string error)
     {
         error = null;
-        if (!Available || !state.CanSend(ChatChannel.Global, 0))
-        {
-            error = "Nearby is unavailable on this server.";
-            return false;
-        }
-        var now = DateTime.UtcNow;
-        if (now < nextSend)
-        {
-            error = "Wait a moment before sending another Nearby message.";
-            return false;
-        }
-
+        var connection = MyMultiplayer.Static;
         if (
-            !api.SendMessageToServer(
-                NearbyPacket.Channel,
-                NearbyPacket.Pack(NearbyOperation.Send, text)
+            !NearbyAvailable
+            || !TryPosition(
+                session.ControlledEntity?.Entity ?? session.LocalCharacter,
+                out var origin
             )
         )
         {
-            error = "Nearby message could not be sent.";
+            error = "Nearby needs multiplayer and a known local position.";
+            return false;
+        }
+        var recipients = NearbyRecipients(origin);
+        if (recipients.Count == 0)
+        {
+            error = "No online players with known positions within 1 km.";
             return false;
         }
 
-        nextSend = now.AddSeconds(1);
+        var submitted = 0;
+        foreach (var target in recipients)
+        {
+            if (connection != MyMultiplayer.Static || RemotePlayer(target) == null)
+                continue;
+            try
+            {
+                if (Send(ChatChannel.Private, target, text, out _, chatCommands: false))
+                    submitted++;
+            }
+            catch (Exception exception)
+            {
+                MyLog.Default.Warning(
+                    $"Better Chat: Nearby whisper dispatch failed ({exception.GetType().Name})."
+                );
+            }
+        }
+
+        if (submitted == 0)
+        {
+            error = "No Nearby whispers were submitted.";
+            return false;
+        }
+
+        // The native echoes belong to their separate Direct conversations.
+        // Only this single local row represents the batch in Nearby.
+        AddNearby(OwnIdentity, PlayerName(OwnIdentity), text);
+        if (submitted < recipients.Count)
+        {
+            var warning = $"Nearby submitted {submitted} of {recipients.Count} whispers.";
+            MyHud.Notifications.Add(new MyHudNotification(MyStringId.GetOrCompute(warning)));
+        }
         return true;
-    }
-
-    private void Receive(ushort channel, byte[] data, ulong senderAccount, bool fromServer)
-    {
-        if (
-            !fromServer
-            || server == null
-            || server != MyMultiplayer.Static
-            || senderAccount != server.ServerId
-            || session != state.SideChat
-            || !NearbyPacket.TryRead(
-                data,
-                out var operation,
-                out var text,
-                out var sender,
-                out var name
-            )
-        )
-            return;
-        if (operation == NearbyOperation.Available)
-            availableUntil = DateTime.UtcNow.AddSeconds(NearbyPacket.LeaseSeconds);
-        else if (operation == NearbyOperation.Message)
-        {
-            state.AddNearby(sender, name, text);
-            if (MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay)
-                MyHud.Chat.ShowMessage($"[Nearby] {name}", text);
-        }
     }
 }

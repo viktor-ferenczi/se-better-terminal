@@ -18,12 +18,13 @@ your existing chat settings and history.
 ## Side Chat
 
 Side Chat stays on the gameplay HUD and shows the most recently selected public
-channel. The transcript uses a mostly transparent tint and the Enhanced Comms
-message colors. Use the game's **Chat Screen** binding to enter compose mode.
+channel. Use the game's **Chat Screen** binding to enter compose mode.
 Hover over **Faction**, **Global** and **Nearby** for their names and status.
-Press **Enter** to send. Escape or a successful send returns input to gameplay.
-With Side Chat enabled, **Shift+Enter** still
-opens the stock HUD chat by default, including Keen's chat commands.
+Press **Enter** or click the paper plane to send. In the Side Chat composer,
+**Shift+Enter** inserts a line break and **Ctrl+Enter** opens **Terminal → Comms**.
+The Side Chat draft stays with its conversation. Escape or a successful send
+returns input to gameplay. From gameplay, **Shift+Enter** still opens the stock
+HUD chat by default, including Keen's chat commands.
 
 Up to two unread whisper senders appear beside the gray divider. Each tile uses
 the player's avatar or initials. Select an avatar to read and reply. Once all
@@ -33,24 +34,32 @@ A different sender's arrival preserves the active recipient and draft. The
 recipient stays named above the composer. Leaving compose mode saves the
 recipient and draft for the next visit.
 
+Enable **Side Chat opens latest sender** in Better Terminal settings to open a
+private reply with **Chat Screen**. At each opening Side Chat selects the most
+recent still-online player who sent you a Global, Faction or Private message
+in the current session. If none is eligible, it opens with no recipient and
+waits for you to select a channel or pending whisper. Incoming chat leaves an
+open composer on its current recipient and preserves drafts per conversation.
+With the option off, **Chat Screen** starts on Global in a fresh session and
+reopens the last Side Chat conversation during that session.
+
 Open **Terminal → Comms** for complete conversations and unread senders beyond
 the two quick slots.
 
 ### Nearby delivery
 
-Nearby is available when the optional **Better Nearby Chat** companion is loaded
-on a Magnetar CoreCLR dedicated server. The server measures distance between
-live player-controlled entities and sends to players within 1 km in the same
-server session, including the sender. Nearby respects chat mutes and player
-block lists and delivers within the same multiplayer service. Players using
-Better Terminal see a separate Nearby transcript. Players using stock Comms
-see a `[Nearby]` message through Keen's endpoint-addressed chat event.
+Nearby submits one native Private whisper per online player within 1 km of
+your controlled entity, using positions known to your client when you press
+Enter. Player positions may be missing or delayed by replication. Players
+without a usable client position are skipped. If nobody qualifies, the draft
+stays in the composer with an explanation.
 
-Install the companion as a Magnetar DevFolder source using
-[BetterNearbyChat.xml](../BetterNearbyChat.xml). Enable it in the server profile
-and restart the server. Ordinary dedicated servers, peer-hosted games and
-single-player sessions show Nearby as unavailable. On a cluster, Nearby's
-range applies within the connected server's world.
+Recipients see an ordinary whisper from you in stock chat, and replies come
+back as Direct whispers. Nearby shows one local row per submitted batch. Each
+recipient's native echo stays in its own Private conversation. The game
+handles mutes, blocks, cross-service permissions and server anti-spam, so some
+whispers in a batch may be filtered. The client gets no delivery confirmation
+and leaves any retry to the player.
 
 ## GPS sharing
 
@@ -72,12 +81,25 @@ faction can be wide enough that not every member should know your coordinates,
 like a public faction all players of a server join. Private conversations are
 never restricted.
 
-The GPS sharing rules also apply when using a stock chat screen while either
-enhanced surface is enabled.
+Side Chat and the stock chat surfaces use the same Global policy while
+**Enhanced Terminal Comms** is on. Side Chat can send Global normally when
+that switch is off. Faction retains its own policy while either enhanced
+surface is active. Private and Nearby whispers use the game's native Private
+route.
 
 In Better Terminal settings, the **Comms** section has separate switches for
 **Enhanced Terminal Comms** and **Side Chat**. Turning either one off restores
 the corresponding stock screen. Local history tracking pauses when both are
 off. Existing transcript files remain available after re-enabling either
-surface. **Side Chat background (%)** adjusts the gameplay transcript backdrop
-from transparent to opaque and defaults to 10%.
+surface. **Side Chat background (%)** controls the strip and transcript
+background in both gameplay and compose mode. It defaults to 10%, and 0% makes
+that backdrop fully clear. The text and icon foregrounds draw at their normal
+opacity once the screen transition settles. The channel button backgrounds
+and the composer use the game's HUD background opacity, with the composer's
+native textbox textures.
+
+Keen's stock transcript has no backdrop and uses shadowed text. Its fade
+starts after ten seconds without an update. Keeping stock compose open refreshes
+that timer, and its textbox draws the native texture at the screen's
+transition alpha. Side Chat leaves the passive transcript visible and uses the
+same backdrop setting when composing.

@@ -178,7 +178,8 @@ internal sealed partial class ChatState
     internal (GpsSharing Rule, ChatChannel Channel) GpsRule(
         ChatChannel channel,
         string text,
-        bool chatCommands = false
+        bool chatCommands = false,
+        bool protectGlobalGps = true
     )
     {
         if (!HasGps(text))
@@ -202,7 +203,7 @@ internal sealed partial class ChatState
         }
         var rule = channel switch
         {
-            ChatChannel.Global => Options.GlobalGps,
+            ChatChannel.Global when protectGlobalGps => Options.GlobalGps,
             ChatChannel.Faction => Options.FactionGps,
             _ => GpsSharing.Allow,
         };
@@ -259,7 +260,8 @@ internal sealed partial class ChatState
         long target,
         string draft,
         out string error,
-        bool chatCommands = true
+        bool chatCommands = true,
+        bool protectGlobalGps = true
     )
     {
         error = null;
@@ -270,13 +272,17 @@ internal sealed partial class ChatState
             error = "Messages can contain up to 200 characters.";
             return false;
         }
-        var gps = GpsRule(channel, draft, chatCommands);
+        var gps = GpsRule(channel, draft, chatCommands, protectGlobalGps);
         if (gps.Rule == GpsSharing.Deny)
         {
             error = GpsWarning(gps.Channel);
             return false;
         }
-        if (!CanSend(channel, target))
+        var canSend =
+            !chatCommands && channel == ChatChannel.Private
+                ? CanSideWhisper(target)
+                : CanSend(channel, target);
+        if (!canSend)
         {
             error = "This conversation is unavailable.";
             return false;
@@ -406,32 +412,28 @@ internal sealed partial class ChatState
         ChatMessageCustomData? custom
     )
     {
+        var own = OwnIdentity;
+        var sender = custom?.SenderId is ulong identity
+            ? (long)identity
+            : session?.Players.TryGetIdentityId(platformId) ?? 0;
         if (
-            channel == ChatChannel.Private
-            && !custom.HasValue
+            !custom.HasValue
+            && !string.IsNullOrWhiteSpace(text)
             && session == MySession.Static
-            && OwnIdentity != 0
-            && target == OwnIdentity
-            && platformId != 0
-            && platformId != account
-            && session.Players.TryGetIdentityId(platformId) is var peer
-            && peer != 0
-            && peer != OwnIdentity
+            && own != 0
+            && (
+                channel == ChatChannel.Global
+                || channel == ChatChannel.Faction && Faction?.FactionId == target
+                || channel == ChatChannel.Private && target == own
+            )
+            && RemotePlayer(sender)?.Id.SteamId == platformId
         )
-            SideChat.Arrived(peer, PlayerName(peer));
+            SideChat.Arrived(sender, PlayerName(sender), channel == ChatChannel.Private);
 
         // Keen's HUD stores the normal multiplayer transcript. In a local transport
         // session without an active game service its handler exits before recording.
-        if (
-            MyGameService.IsActive
-            || session == null
-            || OwnIdentity == 0
-            || !VisibleChannel(channel)
-        )
+        if (MyGameService.IsActive || session == null || own == 0 || !VisibleChannel(channel))
             return;
-        var sender = custom?.SenderId is ulong identity
-            ? (long)identity
-            : session.Players.TryGetIdentityId(platformId);
         if (
             channel == ChatChannel.Private && sender != OwnIdentity && target != OwnIdentity
             || channel == ChatChannel.Faction && Faction?.FactionId != target
@@ -443,6 +445,31 @@ internal sealed partial class ChatState
         if (string.IsNullOrEmpty(name) && sender == 0)
             name = connection.GetMemberPlatformName(platformId);
         AddMessage(channel, sender, target, text, name, DateTime.UtcNow);
+    }
+
+    internal void OpenLatestSideReply() =>
+        SideChat.OpenLatestReply(identity => RemotePlayer(identity) != null);
+
+    internal bool CanSideWhisper(long identity) =>
+        RemotePlayer(identity) != null && CanSend(ChatChannel.Private, identity);
+
+    private MyPlayer RemotePlayer(long identity)
+    {
+        var players = session?.Players;
+        if (
+            identity == 0
+            || identity == OwnIdentity
+            || players == null
+            || players.IdentityIsNpc(identity)
+            || !players.TryGetPlayerId(identity, out var id)
+            || id.SteamId == 0
+            || id.SteamId == account
+            || id.SerialId != 0
+            || !players.TryGetPlayerById(id, out var player)
+            || player.Identity?.IdentityId != identity
+        )
+            return null;
+        return player;
     }
 
     private void AddMessage(

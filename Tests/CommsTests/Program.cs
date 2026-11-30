@@ -93,6 +93,27 @@ foreach (
 }
 Console.WriteLine("PASS Comms defaults, legacy migration, explicit overrides and opacity bounds");
 
+var latestReply = terminalConfig.GetProperty("SideChatReplyToLatest")!;
+foreach (
+    var (xml, expected) in new[]
+    {
+        ("<Config />", false),
+        ("<Config><SideChatReplyToLatest>true</SideChatReplyToLatest></Config>", true),
+    }
+)
+{
+    var config = configSerializer.Deserialize(new StringReader(xml))!;
+    using var saved = new StringWriter();
+    configSerializer.Serialize(saved, config);
+    var reloaded = configSerializer.Deserialize(new StringReader(saved.ToString()))!;
+    if (
+        (bool)latestReply.GetValue(config)! != expected
+        || (bool)latestReply.GetValue(reloaded)! != expected
+    )
+        throw new InvalidOperationException("Unexpected Side Chat latest sender option.");
+}
+Console.WriteLine("PASS latest sender is off by default and the opt-in survives serialization");
+
 var avatarType = plugin.GetType("ClientPlugin.Comms.ChatAvatars", true)!;
 var bindings = avatarType.GetNestedType("SteamImages", BindingFlags.NonPublic)!;
 _ = Activator.CreateInstance(bindings, nonPublic: true);

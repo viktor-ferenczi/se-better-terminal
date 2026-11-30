@@ -64,16 +64,10 @@ internal static partial class CommsFeature
             if (target == null || !(controlled is MyCharacter character))
                 return false;
 
-            MyGuiScreenTerminal.Show(MyTerminalPageEnum.Comms, character, character);
-            if (
-                !(MyGuiScreenGamePlay.ActiveGameplayScreen is MyGuiScreenTerminal terminal)
-                || MyGuiScreenTerminal.GetCurrentScreen() != MyTerminalPageEnum.Comms
-                || !TerminalPage.Pages.TryGetValue(terminal, out var page)
-            )
+            if (!OpenTerminalComms(character, ChatChannel.Private, target.GetPlayerIdentityId()))
                 return false;
 
             ClearHighlight();
-            page.Select(ChatChannel.Private, target.GetPlayerIdentityId());
             return true;
         }
 

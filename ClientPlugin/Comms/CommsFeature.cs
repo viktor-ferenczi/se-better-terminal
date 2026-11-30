@@ -7,6 +7,7 @@ using HarmonyLib;
 using Sandbox;
 using Sandbox.Game;
 using Sandbox.Game.Entities;
+using Sandbox.Game.Entities.Character;
 using Sandbox.Game.Gui;
 using Sandbox.Game.GUI.HudViewers;
 using Sandbox.Game.World;
@@ -21,8 +22,6 @@ namespace ClientPlugin.Comms;
 internal static partial class CommsFeature
 {
     private static bool wasEnabled;
-    private static bool wasSideChatEnabled;
-    private static NearbyChat nearby;
     private static SideChatScreen passiveSideChat;
     internal static ChatState State { get; private set; }
     internal static bool TerminalEnabled => State != null && Config.Current.EnableTerminalComms;
@@ -38,19 +37,11 @@ internal static partial class CommsFeature
     internal static void Initialize()
     {
         State = new ChatState();
-        nearby = new NearbyChat(State);
     }
 
     internal static void Update()
     {
-        var sideChatEnabled = SideChatEnabled;
         var enabled = Enabled;
-        if (!sideChatEnabled && wasSideChatEnabled)
-        {
-            passiveSideChat = null;
-            nearby.Reset();
-        }
-
         if (enabled)
             State.Update();
         else if (wasEnabled)
@@ -58,13 +49,8 @@ internal static partial class CommsFeature
         else
             State?.ReleaseRetiredAvatars();
 
-        if (sideChatEnabled)
-        {
-            nearby.Update();
-            if (passiveSideChat != null && !passiveSideChat.IsCurrentSession)
-                passiveSideChat = null;
-        }
-        wasSideChatEnabled = sideChatEnabled;
+        if (passiveSideChat != null && (!SideChatEnabled || !passiveSideChat.IsCurrentSession))
+            passiveSideChat = null;
         wasEnabled = enabled;
         PlayerInteract.UpdateHighlight();
     }
@@ -73,12 +59,9 @@ internal static partial class CommsFeature
     {
         PlayerInteract.ClearHighlight();
         passiveSideChat = null;
-        nearby?.Reset();
-        nearby = null;
         State?.Suspend();
         State = null;
         wasEnabled = false;
-        wasSideChatEnabled = false;
     }
 
     [HarmonyPatch(typeof(MyGuiScreenTerminal), "CreateChatPageControls")]
@@ -247,7 +230,9 @@ internal static partial class CommsFeature
                 return false;
 
             State.Update(forceHistory: true);
-            MyGuiSandbox.AddScreen(new SideChatScreen(State, nearby));
+            if (Config.Current.SideChatReplyToLatest)
+                State.OpenLatestSideReply();
+            MyGuiSandbox.AddScreen(new SideChatScreen(State));
             return false;
         }
     }
@@ -269,7 +254,7 @@ internal static partial class CommsFeature
         {
             if (!__result || !PassiveSideChatVisible)
                 return;
-            passiveSideChat ??= new SideChatScreen(State, nearby, composing: false);
+            passiveSideChat ??= new SideChatScreen(State, composing: false);
             passiveSideChat.DrawPassive();
         }
     }
@@ -294,6 +279,26 @@ internal static partial class CommsFeature
         && !VRage.Profiler.MyRenderProfiler.ProfilerVisible
         && MySession.Static?.LocalCharacter != null
         && MySession.Static.ControlledEntity != null;
+
+    internal static bool OpenTerminalComms(MyCharacter character, ChatChannel? channel, long target)
+    {
+        if (character == null)
+            return false;
+        MyGuiScreenTerminal.Show(MyTerminalPageEnum.Comms, character, character);
+        if (
+            MyGuiScreenGamePlay.ActiveGameplayScreen is not MyGuiScreenTerminal terminal
+            || MyGuiScreenTerminal.GetCurrentScreen() != MyTerminalPageEnum.Comms
+        )
+            return false;
+        if (
+            TerminalEnabled
+            && channel is { } audience
+            && (audience != ChatChannel.Private || target != 0)
+            && TerminalPage.Pages.TryGetValue(terminal, out var page)
+        )
+            page.Select(audience, target);
+        return true;
+    }
 
     // Set while a send the player confirmed runs the original method again.
     private static bool gpsConfirmed;
@@ -327,7 +332,7 @@ internal static partial class CommsFeature
                 return true;
 
             var text = ___m_chatbox.Text;
-            switch (State.GpsRule(channel, text).Rule)
+            switch (State.GpsRule(channel, text, protectGlobalGps: TerminalEnabled).Rule)
             {
                 case GpsSharing.Allow:
                     return true;
@@ -377,7 +382,12 @@ internal static partial class CommsFeature
             var gps =
                 chat == null || gpsConfirmed
                     ? (Rule: GpsSharing.Allow, Channel: ChatChannel.Global)
-                    : State.GpsRule(chat.CurrentChannel, __0.Text, chatCommands: true);
+                    : State.GpsRule(
+                        chat.CurrentChannel,
+                        __0.Text,
+                        chatCommands: true,
+                        protectGlobalGps: TerminalEnabled
+                    );
             switch (gps.Rule)
             {
                 case GpsSharing.Allow:

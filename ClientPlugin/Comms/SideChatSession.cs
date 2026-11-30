@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace ClientPlugin.Comms;
@@ -14,6 +15,7 @@ internal sealed class SideChatSession
 {
     private readonly Dictionary<long, string> peers = new();
     private readonly List<long> recents = new();
+    private readonly List<long> latestSenders = new();
     private readonly Dictionary<(SideChatAudience, long), string> drafts = new();
 
     // ChatState owns unread status. Keep peer names and recency here so a
@@ -38,18 +40,26 @@ internal sealed class SideChatSession
         foreach (var peer in peers)
             if (
                 peer.Key != target
-                && string.Equals(peer.Value, name, System.StringComparison.OrdinalIgnoreCase)
+                && string.Equals(peer.Value, name, StringComparison.OrdinalIgnoreCase)
             )
                 return $"{name} ({target})";
         return name;
     }
 
-    internal void Arrived(long sender, string name)
+    internal void Arrived(long sender, string name, bool whisper)
     {
         peers[sender] = name;
-        recents.Remove(sender);
-        recents.Insert(0, sender);
+        latestSenders.Remove(sender);
+        latestSenders.Insert(0, sender);
+        if (whisper)
+        {
+            recents.Remove(sender);
+            recents.Insert(0, sender);
+        }
     }
+
+    internal void OpenLatestReply(Predicate<long> canReply) =>
+        Select(SideChatAudience.Direct, latestSenders.Find(canReply));
 
     internal string Draft((SideChatAudience, long) key) =>
         drafts.TryGetValue(key, out var draft) ? draft : "";
