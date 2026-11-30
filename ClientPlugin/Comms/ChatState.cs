@@ -57,7 +57,7 @@ public sealed class ChatOptions
 
     public GpsSharing GlobalGps
     {
-        get => globalGps ?? (AllowGlobalGps ? GpsSharing.Allow : GpsSharing.Deny);
+        get => globalGps ?? (AllowGlobalGps ? GpsSharing.Allow : GpsSharing.Confirm);
         set => globalGps = value;
     }
 

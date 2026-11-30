@@ -230,7 +230,7 @@ def main():
         if client.screen() == DIALOG:
             client.click("No")
         if client.control("BetterChatDraft"):
-            rules(client, CommsGlobalGps=DENY, CommsFactionGps=CONFIRM)
+            rules(client, CommsGlobalGps=CONFIRM, CommsFactionGps=CONFIRM)
         client.gameplay()
     print("PASS GPS sharing rules")
 

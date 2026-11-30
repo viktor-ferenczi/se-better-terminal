@@ -131,9 +131,9 @@ void CheckGps(string xml, string wanted)
             $"GPS sharing of {xml} should be {wanted}, got {Gps(xml)}."
         );
 }
-CheckGps("<ChatOptions />", "Deny/Confirm");
+CheckGps("<ChatOptions />", "Confirm/Confirm");
 CheckGps("<ChatOptions><AllowGlobalGps>true</AllowGlobalGps></ChatOptions>", "Allow/Confirm");
-CheckGps("<ChatOptions><AllowGlobalGps>false</AllowGlobalGps></ChatOptions>", "Deny/Confirm");
+CheckGps("<ChatOptions><AllowGlobalGps>false</AllowGlobalGps></ChatOptions>", "Confirm/Confirm");
 CheckGps(
     "<ChatOptions><AllowGlobalGps>true</AllowGlobalGps><GlobalGps>Confirm</GlobalGps><FactionGps>Deny</FactionGps></ChatOptions>",
     "Confirm/Deny"

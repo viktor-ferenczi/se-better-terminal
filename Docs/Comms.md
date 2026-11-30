@@ -27,9 +27,10 @@ Comms settings have a rule for Global chat and another for Faction chat:
 | Deny | Is not sent. A warning tells you to remove the coordinates or choose another conversation. |
 | Confirm | Opens a dialog showing the message with its coordinates highlighted. **Yes** sends it, **No** keeps it as a draft. |
 
-Global is on **Deny** and Faction on **Confirm** by default. A faction can be
-wide enough that not every member should know your coordinates, like a public
-faction all players of a server join. Private conversations are never restricted.
+Both are on **Confirm** by default. Faction chat has a rule too, because a
+faction can be wide enough that not every member should know your coordinates,
+like a public faction all players of a server join. Private conversations are
+never restricted.
 
 The rules also apply to messages sent from the stock HUD chat.
 
