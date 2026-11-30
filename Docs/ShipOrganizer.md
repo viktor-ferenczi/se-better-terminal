@@ -62,7 +62,7 @@ What it does, in this order:
    A ship without a cockpit gets all this on its remote control instead.
 9. **Reloads the repair projector** with the ship as it is now, aligned with the ship.
    The repair projector is the projector with "repair" in its name, or the one projecting
-   a blueprint which is mostly built already. It has to be working for this.
+   a blueprint which is mostly built already.
 
 The names and groups start with the name of the ship (`Bear - Battery 1`), unless the grid
 still has its default name or you turn this off in the configuration. Groups you made
