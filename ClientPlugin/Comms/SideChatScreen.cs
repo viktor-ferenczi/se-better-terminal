@@ -25,7 +25,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private const float HistoryHeight = 128;
     private const float HistoryWidth = ContentWidth - 14;
     private const float ComposeTop = 214;
-    private const float ComposeGap = 3;
+    private const float ComposeInset = 8;
     private const float ComposeHeight = 0.032f; // MyGuiScreenChat's textbox height.
     private const int BackdropAlpha = 26; // 10% of the 8-bit alpha range.
     private const float ButtonSize = 32;
@@ -133,18 +133,19 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
         recipient = panel.Label("", Margin, 194, ContentWidth, 0.65f, "White");
         recipient.Name = "BetterSideChatRecipient";
-        var edgePixels = MyGuiManager
-            .GetScreenSizeFromNormalizedSize(new Vector2(0, ComposeHeight))
-            .Y;
-        var sendWidth = MyGuiManager.GetNormalizedSizeFromScreenSize(new Vector2(edgePixels)).X;
-        var draftWidth = ContentWidth - sendWidth / X - ComposeGap;
+        // Convert the vertical layout units to the same physical size horizontally.
+        var guiPixels = MyGuiManager.GetScreenSizeFromNormalizedSize(Vector2.One);
+        var aspect = guiPixels.Y / guiPixels.X;
+        var inset = ComposeInset * Y * aspect;
+        var sendSize = new Vector2(ComposeHeight * aspect, ComposeHeight);
+        var draftWidth = Width * X - 3 * inset - sendSize.X;
         draft = panel.Put(
             new CommsDraft(
-                new Vector2(draftWidth * X, ComposeHeight),
+                new Vector2(draftWidth, ComposeHeight),
                 session.Draft(Selection),
                 HudOpacity
             ),
-            Margin,
+            inset / X,
             ComposeTop
         );
         draft.Name = "BetterSideChatDraft";
@@ -157,17 +158,13 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             UpdateComposer();
         };
         send = panel.Put(
-            new HudButton(
-                new Vector2(sendWidth, ComposeHeight),
-                () => pending = Submit,
-                prominent: true
-            )
+            new HudButton(sendSize, () => pending = Submit, prominent: true)
             {
                 Name = "BetterSideChatSend",
                 CustomStyle = SendStyle,
-                Size = new Vector2(sendWidth, ComposeHeight),
+                Size = sendSize,
             },
-            Margin + draftWidth + ComposeGap,
+            (draftWidth + 2 * inset) / X,
             ComposeTop
         );
         send.Icon = ChatArt.SendIcon();
@@ -299,7 +296,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     {
         var height =
             draft?.Visible == true
-                ? ComposeTop * Y + ComposeHeight
+                ? (ComposeTop + ComposeInset) * Y + ComposeHeight
                 : (HistoryTop + HistoryHeight + 5) * Y;
         MyGuiManager.DrawSpriteBatch(
             BlankTexture,
