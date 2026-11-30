@@ -228,18 +228,23 @@ internal sealed partial class ChatState
     {
         var intro = $"This message shares GPS coordinates in {channel} chat:\n\n";
         const string question = "\n\nSend it?";
-        var box = MyGuiSandbox.CreateMessageBox(
-            MyMessageBoxStyleEnum.Info,
-            MyMessageBoxButtonsType.YES_NO,
-            new StringBuilder(intro + text + question),
-            new StringBuilder("Share GPS coordinates?"),
-            callback: result =>
-            {
-                if (result == MyGuiScreenMessageBox.ResultEnum.YES)
-                    send();
-            },
-            focusedResult: MyGuiScreenMessageBox.ResultEnum.NO
-        );
+        MyGuiScreenMessageBox Create(Vector2? size) =>
+            MyGuiSandbox.CreateMessageBox(
+                MyMessageBoxStyleEnum.Info,
+                MyMessageBoxButtonsType.YES_NO,
+                new StringBuilder(intro + text + question),
+                new StringBuilder("Share GPS coordinates?"),
+                callback: result =>
+                {
+                    if (result == MyGuiScreenMessageBox.ResultEnum.YES)
+                        send();
+                },
+                focusedResult: MyGuiScreenMessageBox.ResultEnum.NO,
+                size: size
+            );
+
+        // The stock box has no room for the longest message between its caption and buttons.
+        var box = Create(Create(null).Size + new Vector2(0f, 0.1f));
         var body = box.Controls.OfType<MyGuiControlMultilineText>().First();
         var font = body.Font;
         var scale = body.TextScale;
