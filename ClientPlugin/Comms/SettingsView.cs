@@ -13,7 +13,8 @@ internal sealed partial class CommsPage
     private bool ctrlEnterDraft;
     private bool compactTranscriptDraft;
     private bool showUnreadDraft;
-    private bool allowGpsDraft;
+    private GpsSharing globalGpsDraft;
+    private GpsSharing factionGpsDraft;
     private bool logDraft;
     private MyKeys quickChatDraft;
     private bool clearOnSave;
@@ -24,7 +25,8 @@ internal sealed partial class CommsPage
         ctrlEnterDraft = state.Options.CtrlEnter;
         compactTranscriptDraft = state.Options.CompactTranscript;
         showUnreadDraft = state.Options.ShowUnreadDots;
-        allowGpsDraft = state.Options.AllowGlobalGps;
+        globalGpsDraft = state.Options.GlobalGps;
+        factionGpsDraft = state.Options.FactionGps;
         logDraft = state.LogsEnabled;
         quickChatDraft = state.Options.QuickChatKey;
         awaitingKey = false;
@@ -103,20 +105,43 @@ internal sealed partial class CommsPage
         quickChatButton.Name = "BetterChatHudShortcut";
 
         root.Heading("Privacy and history", privacy, 58, Width - privacy);
-        root.Label("Allow GPS coordinates in Global", privacy, 113, 425);
-        root.Check(
-            "Allow GPS coordinates in Global",
-            Width - checkWidth,
-            107,
-            allowGpsDraft,
-            value => allowGpsDraft = value
+        const float gpsWidth = 150;
+        root.Label("GPS coordinates in Global", privacy, 113, Width - privacy - gpsWidth - 10);
+        root.Combo(
+            "CommsGlobalGps",
+            Width - gpsWidth,
+            106,
+            gpsWidth,
+            (long)globalGpsDraft,
+            key => globalGpsDraft = (GpsSharing)key,
+            "Allow",
+            "Deny",
+            "Confirm"
         );
-        root.Label("Unchecked blocks GPS in Global chat.", privacy, 142, Width - privacy, 0.63f);
-        root.Label("Keep chat logs for this server", privacy, 190, 425);
+        root.Label("GPS coordinates in Faction", privacy, 164, Width - privacy - gpsWidth - 10);
+        root.Combo(
+            "CommsFactionGps",
+            Width - gpsWidth,
+            157,
+            gpsWidth,
+            (long)factionGpsDraft,
+            key => factionGpsDraft = (GpsSharing)key,
+            "Allow",
+            "Deny",
+            "Confirm"
+        );
+        root.Label(
+            "Confirm asks before sending each message with coordinates.",
+            privacy,
+            193,
+            Width - privacy,
+            0.63f
+        );
+        root.Label("Keep chat logs for this server", privacy, 241, 425);
         root.Check(
             "Keep chat logs for this server",
             Width - checkWidth,
-            184,
+            235,
             logDraft,
             value => logDraft = value
         ).Enabled = state.CanPersist;
@@ -125,22 +150,22 @@ internal sealed partial class CommsPage
                 ? "Save chat locally across rejoins to " + state.ServerName + "."
                 : "A stable server identity is unavailable.",
             privacy,
-            219,
+            270,
             Width - privacy,
             0.63f
         );
-        root.Label("Local history", privacy, 280, 246);
+        root.Label("Local history", privacy, 331, 246);
         root.Label(
             "Clear saved messages for this server and account.",
             privacy,
-            309,
+            360,
             Width - privacy,
             0.63f
         );
         var clear = root.Button(
             "Clear saved history",
             Width - 190,
-            270,
+            321,
             190,
             37,
             () =>
@@ -225,7 +250,8 @@ internal sealed partial class CommsPage
         state.Options.CtrlEnter = ctrlEnterDraft;
         state.Options.CompactTranscript = compactTranscriptDraft;
         state.Options.ShowUnreadDots = showUnreadDraft;
-        state.Options.AllowGlobalGps = allowGpsDraft;
+        state.Options.GlobalGps = globalGpsDraft;
+        state.Options.FactionGps = factionGpsDraft;
         state.Options.QuickChatKey = quickChatDraft;
         state.SetLogging(logDraft);
         if (!state.SaveOptions())

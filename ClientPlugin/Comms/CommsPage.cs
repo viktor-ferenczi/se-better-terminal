@@ -549,7 +549,7 @@ internal sealed partial class CommsPage
             () => Defer(OpenSettings),
             scale: 0.67f
         );
-        blocked = state.BlocksGps(channel, CurrentDraft, chatCommands: true);
+        blocked = state.GpsRule(channel, CurrentDraft, chatCommands: true).Rule == GpsSharing.Deny;
         expanded = blocked || CurrentDraft.Length > ChatState.TextLimit || draftError != null;
         var top = expanded ? WarningComposerTop : NormalComposerTop;
         compose = conversation.Block(0, top, Right, Bottom - top);
@@ -602,9 +602,10 @@ internal sealed partial class CommsPage
     private void UpdateComposer()
     {
         var text = CurrentDraft;
-        blocked = state.BlocksGps(channel, text, chatCommands: true);
+        var gps = state.GpsRule(channel, text, chatCommands: true);
+        blocked = gps.Rule == GpsSharing.Deny;
         messageHint.Text = blocked
-            ? ChatState.GpsWarning
+            ? ChatState.GpsWarning(gps.Channel)
             : draftError
                 ?? (
                     text.Length > ChatState.TextLimit
@@ -632,10 +633,16 @@ internal sealed partial class CommsPage
         messageHint.Visible = showWarning;
     }
 
-    private void Send()
+    private void Send(bool confirmed = false)
     {
+        var gps = state.GpsRule(channel, CurrentDraft, chatCommands: true);
         if (composer.TextIsOffensive)
             draftError = "The game rejected this text.";
+        else if (!confirmed && gps.Rule == GpsSharing.Confirm && sendButton.Enabled)
+        {
+            ChatState.ConfirmGps(CurrentDraft, gps.Channel, () => Send(true));
+            return;
+        }
         else if (state.Send(channel, target, CurrentDraft, out draftError))
         {
             drafts.Remove((channel, target));
