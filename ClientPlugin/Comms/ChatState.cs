@@ -245,7 +245,7 @@ internal sealed partial class ChatState
             );
 
         // The stock box has no room for the longest message between its caption and buttons.
-        var box = Create(Create(null).Size + new Vector2(0f, 0.1f));
+        var box = Create(Create(null).Size + new Vector2(0f, 0.2f));
         var body = box.Controls.OfType<MyGuiControlMultilineText>().First();
         var font = body.Font;
         var scale = body.TextScale;
