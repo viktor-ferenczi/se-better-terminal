@@ -27,6 +27,10 @@ Comms settings have a rule for Global chat and another for Faction chat:
 | Deny | Is not sent. A warning tells you to remove the coordinates or choose another conversation. |
 | Confirm | Opens a dialog showing the message with its coordinates highlighted. **Yes** sends it, **No** keeps it as a draft. |
 
+![GPS sharing rules in Comms settings](CommsSettings.png "Comms settings")
+
+![Confirming a message with GPS coordinates](CommsGpsConfirm.png "GPS confirmation")
+
 Both are on **Confirm** by default. Faction chat has a rule too, because a
 faction can be wide enough that not every member should know your coordinates,
 like a public faction all players of a server join. Private conversations are
