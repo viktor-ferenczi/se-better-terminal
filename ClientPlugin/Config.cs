@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -33,7 +32,6 @@ namespace ClientPlugin
         private bool? enableTerminalComms;
         private bool? enableSideChat;
         private bool sideChatReplyToLatest;
-        private int sideChatBackgroundOpacity = 10;
 
         #endregion
 
@@ -60,10 +58,10 @@ namespace ClientPlugin
             set => SetField(ref defaultSearchText, value);
         }
 
-        [Separator("Comms")]
+        [Separator("Chat")]
         [Checkbox(
-            label: "Enhanced Terminal Comms",
-            description: "Uncheck to restore the stock Comms tab in the Terminal"
+            label: "Better Comms",
+            description: "Use the enhanced Comms tab in the Terminal."
         )]
         public bool EnableTerminalComms
         {
@@ -71,7 +69,7 @@ namespace ClientPlugin
             set => SetField(ref enableTerminalComms, value);
         }
 
-        [Checkbox(label: "Side Chat", description: "Uncheck to restore the stock HUD chat")]
+        [Checkbox(label: "Better Quick Chat", description: "Use the Quick Chat HUD and composer.")]
         public bool EnableSideChat
         {
             get => enableSideChat ?? legacyEnableEnhancedComms ?? true;
@@ -79,26 +77,13 @@ namespace ClientPlugin
         }
 
         [Checkbox(
-            label: "Side Chat opens latest sender",
-            description: "Open a private reply to the latest available sender when using Chat Screen"
+            label: "Quick Reply",
+            description: "Open a private reply to the latest available sender."
         )]
         public bool SideChatReplyToLatest
         {
             get => sideChatReplyToLatest;
             set => SetField(ref sideChatReplyToLatest, value);
-        }
-
-        [Slider(
-            0,
-            100,
-            type: SliderAttribute.SliderType.Integer,
-            label: "Side Chat background (%)",
-            description: "Opacity of the Side Chat HUD background"
-        )]
-        public int SideChatBackgroundOpacity
-        {
-            get => sideChatBackgroundOpacity;
-            set => SetField(ref sideChatBackgroundOpacity, Math.Clamp(value, 0, 100));
         }
 
         // Read the old shared switch as a fallback for either missing setting.
@@ -113,7 +98,8 @@ namespace ClientPlugin
 
         [XmlIgnore]
         [Checkbox(
-            description: "Look at a nearby player and use the game's Interact binding to open their conversation"
+            label: "Quick Whisper",
+            description: "Use Interact while looking at a player to open their conversation."
         )]
         public bool OpenDirectMessagesWithInteract
         {

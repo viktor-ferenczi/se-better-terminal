@@ -24,6 +24,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private const float HistoryTop = 44;
     private const float HistoryHeight = 128;
     private const float HistoryWidth = ContentWidth - 14;
+    private const float ComposeTop = 214;
+    private const float ComposeGap = 3;
+    private const float ComposeHeight = 0.032f; // MyGuiScreenChat's textbox height.
+    private const int BackdropAlpha = 26; // 10% of the 8-bit alpha range.
     private const float ButtonSize = 32;
     private const float ButtonStep = 36;
     private const float AvatarSize = 27;
@@ -32,6 +36,13 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private const string BlankTexture = @"Textures\GUI\Blank.dds";
     private const float DividerX = Margin + 3 * ButtonStep + 2;
+    private static readonly MyGuiControlButton.StyleDefinition SendStyle = new()
+    {
+        NormalTexture = FitButtonTexture(MyGuiConstants.TEXTURE_BUTTON_SQUARE_SMALL_NORMAL),
+        HighlightTexture = FitButtonTexture(MyGuiConstants.TEXTURE_BUTTON_SQUARE_SMALL_HIGHLIGHT),
+        FocusTexture = FitButtonTexture(MyGuiConstants.TEXTURE_BUTTON_SQUARE_SMALL_FOCUS),
+        ActiveTexture = FitButtonTexture(MyGuiConstants.TEXTURE_BUTTON_SQUARE_SMALL_ACTIVE),
+    };
     private static readonly SideChatAudience[] Channels =
     {
         SideChatAudience.Faction,
@@ -122,11 +133,19 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
         recipient = panel.Label("", Margin, 194, ContentWidth, 0.65f, "White");
         recipient.Name = "BetterSideChatRecipient";
-        const float draftWidth = ContentWidth - ButtonSize - 6;
+        var edgePixels = MyGuiManager
+            .GetScreenSizeFromNormalizedSize(new Vector2(0, ComposeHeight))
+            .Y;
+        var sendWidth = MyGuiManager.GetNormalizedSizeFromScreenSize(new Vector2(edgePixels)).X;
+        var draftWidth = ContentWidth - sendWidth / X - ComposeGap;
         draft = panel.Put(
-            new CommsDraft(Units(draftWidth, 48), session.Draft(Selection), HudOpacity),
+            new CommsDraft(
+                new Vector2(draftWidth * X, ComposeHeight),
+                session.Draft(Selection),
+                HudOpacity
+            ),
             Margin,
-            214
+            ComposeTop
         );
         draft.Name = "BetterSideChatDraft";
         draft.TextChanged += box =>
@@ -137,12 +156,19 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             sendError = null;
             UpdateComposer();
         };
-        send = PutButton(
-            panel,
-            "BetterSideChatSend",
-            Margin + draftWidth + 6,
-            222,
-            () => pending = Submit
+        send = panel.Put(
+            new HudButton(
+                new Vector2(sendWidth, ComposeHeight),
+                () => pending = Submit,
+                prominent: true
+            )
+            {
+                Name = "BetterSideChatSend",
+                CustomStyle = SendStyle,
+                Size = new Vector2(sendWidth, ComposeHeight),
+            },
+            Margin + draftWidth + ComposeGap,
+            ComposeTop
         );
         send.Icon = ChatArt.SendIcon();
         send.ShowTooltipWhenDisabled = true;
@@ -227,17 +253,23 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private static float HudOpacity => MySandboxGame.Config.HUDBkOpacity;
 
-    private sealed class HudButton(Action action)
+    // Keen's small button textures are fixed-size corner sprites by default.
+    private static MyGuiCompositeTexture FitButtonTexture(MyGuiCompositeTexture texture) =>
+        new() { Center = texture.LeftTop };
+
+    private sealed class HudButton(Vector2 size, Action action, bool prominent = false)
         : MyGuiControlButton(
             visualStyle: MyGuiControlButtonStyleEnum.SquareSmall,
-            size: Units(ButtonSize, ButtonSize),
+            size: size,
             onButtonClick: _ => action(),
             activateOnMouseRelease: true
         )
     {
         protected override void DrawBackground(float transitionAlpha) =>
             base.DrawBackground(
-                transitionAlpha * HudOpacity * (Checked || HasHighlight || HasFocus ? 0.85f : 0.38f)
+                transitionAlpha
+                    * HudOpacity
+                    * (prominent || Checked || HasHighlight || HasFocus ? 0.85f : 0.38f)
             );
     }
 
@@ -247,18 +279,33 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         float x,
         float y,
         Action action
-    ) => parent.Put(new HudButton(action) { Name = name }, x, y);
+    ) => parent.Put(new HudButton(Units(ButtonSize, ButtonSize), action) { Name = name }, x, y);
+
+    public override bool CloseScreen(bool isUnloading = false)
+    {
+        if (!base.CloseScreen(isUnloading))
+            return false;
+        if (composing)
+        {
+            draft.Visible = false;
+            send.Visible = false;
+            recipient.Visible = false;
+            feedback.Visible = false;
+        }
+        return true;
+    }
 
     private void DrawBackdrop(float alpha)
     {
-        var opacity = Config.Current.SideChatBackgroundOpacity;
-        if (opacity == 0)
-            return;
+        var height =
+            draft?.Visible == true
+                ? ComposeTop * Y + ComposeHeight
+                : (HistoryTop + HistoryHeight + 5) * Y;
         MyGuiManager.DrawSpriteBatch(
             BlankTexture,
             GetPositionAbsoluteTopLeft(),
-            Units(Width, HistoryTop + HistoryHeight + 5),
-            new Color(16, 26, 32, (int)MathF.Round(255 * alpha * opacity / 100f)),
+            new Vector2(Width * X, height),
+            new Color(16, 26, 32, (int)MathF.Round(BackdropAlpha * alpha)),
             TopLeft
         );
     }

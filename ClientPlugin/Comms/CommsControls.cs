@@ -338,7 +338,7 @@ internal sealed class CommsDraft : MyGuiControlMultilineEditableText
             size: size,
             font: "Blue",
             textScale: 0.8f,
-            contents: new StringBuilder(text),
+            contents: hudBackgroundOpacity.HasValue ? null : new StringBuilder(text),
             drawScrollbarV: false,
             drawScrollbarH: false,
             textBoxAlign: CommsSurface.TopLeft,
@@ -355,6 +355,12 @@ internal sealed class CommsDraft : MyGuiControlMultilineEditableText
         TextWrap = true;
         ForceUseOfUiOpacityForBackground = true;
         SetToolTip("Type a message");
+        if (hudBackgroundOpacity.HasValue)
+        {
+            var inset = Math.Max(0f, (size.Y - GetCarriageHeight()) / 2f);
+            TextPadding = new MyGuiBorderThickness(0.008f, 0.008f, inset, inset);
+            Text = new StringBuilder(text);
+        }
     }
 
     protected override void DrawBackground(float transitionAlpha) =>
@@ -370,8 +376,7 @@ internal sealed class CommsDraft : MyGuiControlMultilineEditableText
             Style.FocusTexture ?? Style.HighlightTexture
         );
 
-        // Keen's HUD textbox skin has one fixed-height row. The same textures
-        // in the middle row can fill the quick composer's multiline height.
+        // Use Keen's one-row HUD skin on the editable text control.
         private static MyGuiCompositeTexture Stretch(MyGuiCompositeTexture texture) =>
             new()
             {
@@ -385,6 +390,8 @@ internal sealed class CommsDraft : MyGuiControlMultilineEditableText
     {
         if (hudBackgroundOpacity.HasValue)
         {
+            // Keep the caret's complete visual line in the one-row viewport.
+            SetScrollbarValueV = ScrollbarValueV + GetCarriageOffset(CarriagePositionIndex).Y;
             BackgroundTexture =
                 HasHighlight ? HudTextbox.Highlight
                 : HasFocus ? HudTextbox.Focus

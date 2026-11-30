@@ -22,9 +22,11 @@ channel. Use the game's **Chat Screen** binding to enter compose mode.
 Hover over **Faction**, **Global** and **Nearby** for their names and status.
 Press **Enter** or click the paper plane to send. In the Side Chat composer,
 **Shift+Enter** inserts a line break and **Ctrl+Enter** opens **Terminal → Comms**.
-The Side Chat draft stays with its conversation. Escape or a successful send
-returns input to gameplay. From gameplay, **Shift+Enter** still opens the stock
-HUD chat by default, including Keen's chat commands.
+The editor shows the line at the caret and keeps the full draft with its
+conversation. Up and Down move between draft lines. Escape or a successful
+send returns input to gameplay and hides the editor and Send button.
+From gameplay, **Shift+Enter** still opens the stock HUD chat by default,
+including Keen's chat commands.
 
 Up to two unread whisper senders appear beside the gray divider. Each tile uses
 the player's avatar or initials. Select an avatar to read and reply. Once all
@@ -34,7 +36,7 @@ A different sender's arrival preserves the active recipient and draft. The
 recipient stays named above the composer. Leaving compose mode saves the
 recipient and draft for the next visit.
 
-Enable **Side Chat opens latest sender** in Better Terminal settings to open a
+Enable **Quick Reply** in Better Terminal settings to open a
 private reply with **Chat Screen**. At each opening Side Chat selects the most
 recent still-online player who sent you a Global, Faction or Private message
 in the current session. If none is eligible, it opens with no recipient and
@@ -82,24 +84,27 @@ like a public faction all players of a server join. Private conversations are
 never restricted.
 
 Side Chat and the stock chat surfaces use the same Global policy while
-**Enhanced Terminal Comms** is on. Side Chat can send Global normally when
+**Better Comms** is on. Side Chat can send Global normally when
 that switch is off. Faction retains its own policy while either enhanced
 surface is active. Private and Nearby whispers use the game's native Private
 route.
 
-In Better Terminal settings, the **Comms** section has separate switches for
-**Enhanced Terminal Comms** and **Side Chat**. Turning either one off restores
+In Better Terminal settings, the **Chat** section has separate switches for
+**Better Comms** and **Better Quick Chat**. Turning either one off restores
 the corresponding stock screen. Local history tracking pauses when both are
 off. Existing transcript files remain available after re-enabling either
-surface. **Side Chat background (%)** controls the strip and transcript
-background in both gameplay and compose mode. It defaults to 10%, and 0% makes
-that backdrop fully clear. The text and icon foregrounds draw at their normal
-opacity once the screen transition settles. The channel button backgrounds
-and the composer use the game's HUD background opacity, with the composer's
-native textbox textures.
+surface. **Quick Whisper** uses Interact while looking at a player to open
+their conversation in Better Comms.
+
+The Side Chat backdrop is fixed at 10%, the previous default. It covers the
+strip and transcript in gameplay and extends to the bottom of the compose
+row while editing. The text and icon foregrounds draw at their normal opacity
+once the screen transition settles. The channel button backgrounds and
+composer use the game's HUD background opacity, with the composer's native
+textbox textures.
 
 Keen's stock transcript has no backdrop and uses shadowed text. Its fade
 starts after ten seconds without an update. Keeping stock compose open refreshes
 that timer, and its textbox draws the native texture at the screen's
-transition alpha. Side Chat leaves the passive transcript visible and uses the
-same backdrop setting when composing.
+transition alpha. Side Chat leaves the passive transcript visible and keeps
+the same backdrop tint while composing.

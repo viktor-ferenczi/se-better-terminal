@@ -50,25 +50,27 @@ var plugin = Assembly.LoadFrom(Path.GetFullPath(args[1]));
 var terminalConfig = plugin.GetType("ClientPlugin.Config", true)!;
 var configSerializer = new System.Xml.Serialization.XmlSerializer(terminalConfig);
 foreach (
-    var (xml, terminal, side, opacity) in new[]
+    var (xml, terminal, side) in new[]
     {
-        ("", true, true, 10),
-        ("<EnableEnhancedComms>true</EnableEnhancedComms>", true, true, 10),
-        ("<EnableEnhancedComms>false</EnableEnhancedComms>", false, false, 10),
+        ("", true, true),
+        ("<EnableEnhancedComms>true</EnableEnhancedComms>", true, true),
+        ("<EnableEnhancedComms>false</EnableEnhancedComms>", false, false),
         (
             "<EnableSideChat>true</EnableSideChat><EnableEnhancedComms>false</EnableEnhancedComms>",
             false,
-            true,
-            10
+            true
         ),
         (
             "<EnableTerminalComms>true</EnableTerminalComms><EnableEnhancedComms>false</EnableEnhancedComms>",
             true,
-            false,
-            10
+            false
         ),
-        ("<SideChatBackgroundOpacity>-10</SideChatBackgroundOpacity>", true, true, 0),
-        ("<SideChatBackgroundOpacity>120</SideChatBackgroundOpacity>", true, true, 100),
+        (
+            "<EnableTerminalComms>false</EnableTerminalComms><SideChatBackgroundOpacity>65</SideChatBackgroundOpacity><EnableSideChat>true</EnableSideChat>",
+            false,
+            true
+        ),
+        ("<SideChatBackgroundOpacity>0</SideChatBackgroundOpacity>", true, true),
     }
 )
 {
@@ -78,8 +80,6 @@ foreach (
         if (
             (bool)terminalConfig.GetProperty("EnableTerminalComms")!.GetValue(value)! != terminal
             || (bool)terminalConfig.GetProperty("EnableSideChat")!.GetValue(value)! != side
-            || (int)terminalConfig.GetProperty("SideChatBackgroundOpacity")!.GetValue(value)!
-                != opacity
         )
             throw new InvalidOperationException($"Unexpected Comms options for {xml}");
     }
@@ -87,11 +87,14 @@ foreach (
     CheckConfig(config);
     using var saved = new StringWriter();
     configSerializer.Serialize(saved, config);
-    if (saved.ToString().Contains("<EnableEnhancedComms>"))
-        throw new InvalidOperationException("Saved config still contains the shared switch.");
+    if (
+        saved.ToString().Contains("<EnableEnhancedComms>")
+        || saved.ToString().Contains("<SideChatBackgroundOpacity>")
+    )
+        throw new InvalidOperationException("Saved config still contains obsolete settings.");
     CheckConfig(configSerializer.Deserialize(new StringReader(saved.ToString()))!);
 }
-Console.WriteLine("PASS Comms defaults, legacy migration, explicit overrides and opacity bounds");
+Console.WriteLine("PASS chat defaults, legacy migration, explicit overrides and obsolete opacity");
 
 var latestReply = terminalConfig.GetProperty("SideChatReplyToLatest")!;
 foreach (
