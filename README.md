@@ -22,21 +22,20 @@ Please consider supporting my work on [Patreon](https://www.patreon.com/semods) 
 
 ## Features
 
-- **Contracts**: sort the Contracts block's list by distance, value, danger level, reputation,
-  time limit or collateral, with the required delivery items shown as icons on the cards.
 - **Control Panel**: rename groups without breaking toolbar slots, filter the block list,
   show the default block names, use a context menu on blocks and double-click shortcuts.
-- **Comms**: a searchable player directory, private conversations, transcript search and
-  copy, and optional local history.
 - **Ship Organizer**: renames, groups and hides the blocks of a ship by one consistent system
   and sets up the toolbars of its main cockpit and remote control. It makes a backup first,
   so it can be reverted.
+- **Comms**: a searchable player directory, private conversations, transcript search and
+  copy, and optional local history.
+- **Contracts**: sort the Contracts block's list by distance, value, danger level, reputation,
+  time limit or collateral, with the required delivery items shown as icons on the cards.
 
 Each feature can be turned ON/OFF in the configuration.
 
 ## Documentation
 
-- [Contracts](Docs/Contracts.md)
 - [Control Panel](Docs/ControlPanel.md)
   - [Renaming groups](Docs/ControlPanel.md#renaming-groups)
   - [Block filter](Docs/ControlPanel.md#block-filter)
@@ -44,9 +43,10 @@ Each feature can be turned ON/OFF in the configuration.
   - [Block context menu](Docs/ControlPanel.md#block-context-menu)
   - [Double-click action](Docs/ControlPanel.md#double-click-action)
   - [Faster list editing with double-click](Docs/ControlPanel.md#faster-list-editing-with-double-click)
-- [Comms](Docs/Comms.md)
 - [Ship Organizer](Docs/ShipOrganizer.md)
   - [Reverting](Docs/ShipOrganizer.md#reverting)
+- [Comms](Docs/Comms.md)
+- [Contracts](Docs/Contracts.md)
 - [Configuration](Docs/Configuration.md)
 - [Development](Docs/Development.md)
   - [Tests of the ship organizer](Docs/Development.md#tests-of-the-ship-organizer)
