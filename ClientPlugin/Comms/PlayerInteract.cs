@@ -81,7 +81,8 @@ internal static partial class CommsFeature
         {
             var session = MySession.Static;
             if (
-                State?.Options.DirectMessageWithInteract != true
+                !TerminalEnabled
+                || !State.Options.DirectMessageWithInteract
                 || !CanOpenChat()
                 || !(MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay)
                 || session.IsUnloading

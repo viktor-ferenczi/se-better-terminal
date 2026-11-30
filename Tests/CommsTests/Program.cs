@@ -47,6 +47,52 @@ Check(
 Check(utils, "GetImageRGBA", typeof(bool), typeof(int), typeof(byte[]), typeof(int));
 
 var plugin = Assembly.LoadFrom(Path.GetFullPath(args[1]));
+var terminalConfig = plugin.GetType("ClientPlugin.Config", true)!;
+var configSerializer = new System.Xml.Serialization.XmlSerializer(terminalConfig);
+foreach (
+    var (xml, terminal, side, opacity) in new[]
+    {
+        ("", true, true, 10),
+        ("<EnableEnhancedComms>true</EnableEnhancedComms>", true, true, 10),
+        ("<EnableEnhancedComms>false</EnableEnhancedComms>", false, false, 10),
+        (
+            "<EnableSideChat>true</EnableSideChat><EnableEnhancedComms>false</EnableEnhancedComms>",
+            false,
+            true,
+            10
+        ),
+        (
+            "<EnableTerminalComms>true</EnableTerminalComms><EnableEnhancedComms>false</EnableEnhancedComms>",
+            true,
+            false,
+            10
+        ),
+        ("<SideChatBackgroundOpacity>-10</SideChatBackgroundOpacity>", true, true, 0),
+        ("<SideChatBackgroundOpacity>120</SideChatBackgroundOpacity>", true, true, 100),
+    }
+)
+{
+    var config = configSerializer.Deserialize(new StringReader($"<Config>{xml}</Config>"))!;
+    void CheckConfig(object value)
+    {
+        if (
+            (bool)terminalConfig.GetProperty("EnableTerminalComms")!.GetValue(value)! != terminal
+            || (bool)terminalConfig.GetProperty("EnableSideChat")!.GetValue(value)! != side
+            || (int)terminalConfig.GetProperty("SideChatBackgroundOpacity")!.GetValue(value)!
+                != opacity
+        )
+            throw new InvalidOperationException($"Unexpected Comms options for {xml}");
+    }
+
+    CheckConfig(config);
+    using var saved = new StringWriter();
+    configSerializer.Serialize(saved, config);
+    if (saved.ToString().Contains("<EnableEnhancedComms>"))
+        throw new InvalidOperationException("Saved config still contains the shared switch.");
+    CheckConfig(configSerializer.Deserialize(new StringReader(saved.ToString()))!);
+}
+Console.WriteLine("PASS Comms defaults, legacy migration, explicit overrides and opacity bounds");
+
 var avatarType = plugin.GetType("ClientPlugin.Comms.ChatAvatars", true)!;
 var bindings = avatarType.GetNestedType("SteamImages", BindingFlags.NonPublic)!;
 _ = Activator.CreateInstance(bindings, nonPublic: true);

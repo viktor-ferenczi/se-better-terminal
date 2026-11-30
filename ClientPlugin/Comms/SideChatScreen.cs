@@ -38,8 +38,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         SideChatAudience.Global,
         SideChatAudience.Nearby,
     };
-    private static readonly Color Backdrop = new Color(16, 26, 32, 77);
-
     private readonly bool composing;
     private readonly ChatState state;
     private readonly SideChatSession session;
@@ -51,7 +49,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private readonly List<(ChatEntry Entry, float Top, float Bottom)> rowBounds = new();
     private readonly MyGuiControlLabel recipient;
     private readonly MyGuiControlLabel feedback;
-    private readonly MyGuiControlButton send;
     private readonly CommsDraft draft;
     private MyGuiControlScrollablePanel scroll;
     private ChatEntry[] shown = Array.Empty<ChatEntry>();
@@ -63,6 +60,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private (SideChatAudience Audience, long Target) displayed;
     private int stateRevision = -1;
     private bool changingDraft;
+    private bool canSubmit;
     private Action pending;
     private string sendError;
 
@@ -95,8 +93,16 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 3,
                 () => pending = () => SelectChannel(audience)
             );
-            // Local review marks each unselected sprite concept with its initial.
-            channelButtons[index].Text = audience.ToString().Substring(0, 1);
+            channelButtons[index].Icon = ChatArt.NativeIcon(
+                audience switch
+                {
+                    SideChatAudience.Faction => @"Textures\GUI\Icons\HUD 2017\PlayerList.png",
+                    SideChatAudience.Global => @"Textures\GUI\Icons\buttons\Planet.dds",
+                    SideChatAudience.Nearby => @"Textures\GUI\Icons\HUD 2017\SignalMode.png",
+                    _ => throw new ArgumentOutOfRangeException(nameof(audience)),
+                },
+                27
+            );
         }
         panel.Put(
             new MyGuiControlImage(size: Units(2, 22), textures: new[] { BlankTexture })
@@ -117,9 +123,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
         recipient = panel.Label("", Margin, 194, ContentWidth, 0.65f, "White");
         recipient.Name = "BetterSideChatRecipient";
-        const float draftWidth = ContentWidth - ButtonSize - 6;
         draft = panel.Put(
-            new CommsDraft(Units(draftWidth, 48), session.Draft(Selection), HudOpacity),
+            new CommsDraft(Units(ContentWidth, 48), session.Draft(Selection), HudOpacity),
             Margin,
             214
         );
@@ -132,9 +137,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             sendError = null;
             UpdateComposer();
         };
-        send = PutButton(panel, "BetterSideChatSend", Margin + draftWidth + 6, 222, Submit);
-        send.Icon = ChatArt.SendIcon();
-        send.SetToolTip("Send message");
         feedback = panel.Label("", Margin, 174, ContentWidth, 0.62f);
         feedback.Name = "BetterSideChatFeedback";
 
@@ -155,7 +157,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     public override bool Update(bool hasFocus)
     {
-        if (!CommsFeature.Enabled || !IsCurrentSession)
+        if (!CommsFeature.SideChatEnabled || !IsCurrentSession)
         {
             CloseScreenNow();
             return false;
@@ -182,7 +184,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             && input.IsNewKeyPressed(MyKeys.Enter)
             && !input.IsAnyAltKeyPressed()
             && !input.IsAnyShiftKeyPressed()
-            && input.IsAnyCtrlKeyPressed() == state.Options.CtrlEnter
+            && !input.IsAnyCtrlKeyPressed()
         )
         {
             if (string.IsNullOrWhiteSpace(session.Draft(Selection)))
@@ -220,11 +222,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private void DrawBackdrop(float alpha)
     {
+        var opacity = Config.Current.SideChatBackgroundOpacity;
+        if (opacity == 0)
+            return;
         MyGuiManager.DrawSpriteBatch(
             BlankTexture,
             GetPositionAbsoluteTopLeft(),
             Units(Width, HistoryTop + HistoryHeight + 5),
-            new Color(Backdrop.R, Backdrop.G, Backdrop.B, (byte)(Backdrop.A * alpha)),
+            new Color(16, 26, 32, (int)MathF.Round(255 * alpha * opacity / 100f)),
             TopLeft
         );
     }
@@ -312,7 +317,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 0,
                 () => pending = () => Select(SideChatAudience.Direct, peer)
             );
-            tab.SetToolTip(name);
+            tab.SetToolTip(name + " · Unread whisper");
             var username = state.PlayerName(peer);
             var size = Units(AvatarSize, AvatarSize);
             var image = new MyGuiControlImage(
@@ -405,13 +410,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 entry.Sender != 0 && entry.Sender == state.OwnIdentity ? "You" : entry.Author;
             var body = new CommsPage.SelectableMessage(
                 entry,
-                HistoryWidth - authorStart - 5,
+                HistoryWidth - 5,
                 () => { },
                 "",
                 name + ": ",
                 CommsPage.AuthorColor(entry.Author ?? name),
                 lineHeight,
-                showTextShadow: true
+                showTextShadow: true,
+                firstLineInset: authorStart * X
             );
             rows.Add((body, entry.Timestamp.ToLocalTime().ToString("HH:mm")));
         }
@@ -421,7 +427,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         rowBounds.Clear();
         foreach (var (body, time) in rows)
         {
-            content.Put(body, authorStart, y);
+            content.Put(body, 0, y);
             rowBounds.Add((body.Entry, y * Y, y * Y + body.Size.Y));
             var clock = new InkCenteredLabel(
                 time,
@@ -513,7 +519,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             recipient.SetToolTip(label);
         }
         draft.Enabled = unavailable == null;
-        send.Enabled =
+        canSubmit =
             unavailable == null
             && !blocked
             && !string.IsNullOrWhiteSpace(text)
@@ -522,7 +528,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private void Submit()
     {
-        if (!send.Enabled || !CommsFeature.Enabled)
+        if (!canSubmit || !CommsFeature.SideChatEnabled)
             return;
         var key = Selection;
         var text = session.Draft(key);
@@ -542,7 +548,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private void Send((SideChatAudience Audience, long Target) key, string text)
     {
-        if (!CommsFeature.Enabled || state.SideChat != session || key != Selection)
+        if (!CommsFeature.SideChatEnabled || state.SideChat != session || key != Selection)
             return;
         var channel = GameChannel(key.Audience);
         var sent = channel.HasValue

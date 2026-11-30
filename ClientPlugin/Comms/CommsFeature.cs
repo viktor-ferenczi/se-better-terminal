@@ -21,10 +21,13 @@ namespace ClientPlugin.Comms;
 internal static partial class CommsFeature
 {
     private static bool wasEnabled;
+    private static bool wasSideChatEnabled;
     private static NearbyChat nearby;
     private static SideChatScreen passiveSideChat;
     internal static ChatState State { get; private set; }
-    internal static bool Enabled => State != null && Config.Current.EnableEnhancedComms;
+    internal static bool TerminalEnabled => State != null && Config.Current.EnableTerminalComms;
+    internal static bool SideChatEnabled => State != null && Config.Current.EnableSideChat;
+    private static bool Enabled => TerminalEnabled || SideChatEnabled;
     internal static string ChatBindingLabel =>
         MyInput
             .Static.GetGameControl(MyControlsSpace.CHAT_SCREEN)
@@ -40,22 +43,28 @@ internal static partial class CommsFeature
 
     internal static void Update()
     {
+        var sideChatEnabled = SideChatEnabled;
         var enabled = Enabled;
-        if (enabled)
+        if (!sideChatEnabled && wasSideChatEnabled)
         {
+            passiveSideChat = null;
+            nearby.Reset();
+        }
+
+        if (enabled)
             State.Update();
+        else if (wasEnabled)
+            State.Suspend();
+        else
+            State?.ReleaseRetiredAvatars();
+
+        if (sideChatEnabled)
+        {
             nearby.Update();
             if (passiveSideChat != null && !passiveSideChat.IsCurrentSession)
                 passiveSideChat = null;
         }
-        else if (wasEnabled)
-        {
-            passiveSideChat = null;
-            nearby.Reset();
-            State.Suspend();
-        }
-        else
-            State?.ReleaseRetiredAvatars();
+        wasSideChatEnabled = sideChatEnabled;
         wasEnabled = enabled;
         PlayerInteract.UpdateHighlight();
     }
@@ -69,6 +78,7 @@ internal static partial class CommsFeature
         State?.Suspend();
         State = null;
         wasEnabled = false;
+        wasSideChatEnabled = false;
     }
 
     [HarmonyPatch(typeof(MyGuiScreenTerminal), "CreateChatPageControls")]
@@ -93,7 +103,8 @@ internal static partial class CommsFeature
         {
             if (TerminalPage.Pages.TryGetValue(__instance, out var page))
                 page.OnTabChanged(
-                    Enabled && ___m_terminalTabs.SelectedPage == (int)MyTerminalPageEnum.Comms
+                    TerminalEnabled
+                        && ___m_terminalTabs.SelectedPage == (int)MyTerminalPageEnum.Comms
                 );
         }
     }
@@ -109,7 +120,7 @@ internal static partial class CommsFeature
             if (!TerminalPage.Pages.TryGetValue(__instance, out var page))
                 return true;
             page.OnTabChanged(
-                Enabled && ___m_terminalTabs.SelectedPage == (int)MyTerminalPageEnum.Comms
+                TerminalEnabled && ___m_terminalTabs.SelectedPage == (int)MyTerminalPageEnum.Comms
             );
             return !page.HandleInput();
         }
@@ -122,7 +133,11 @@ internal static partial class CommsFeature
     {
         private static bool Prefix(MyGuiScreenGamePlay __instance)
         {
-            if (MyScreenManager.GetScreenWithFocus() != __instance || !CanOpenChat())
+            if (
+                !SideChatEnabled
+                || MyScreenManager.GetScreenWithFocus() != __instance
+                || !CanOpenChat()
+            )
                 return true;
 
             var input = MyInput.Static;
@@ -206,7 +221,7 @@ internal static partial class CommsFeature
             bool useXinput
         )
         {
-            if (!Enabled)
+            if (!SideChatEnabled)
                 return MyControllerHelper.IsControl(
                     context,
                     binding,
@@ -238,7 +253,7 @@ internal static partial class CommsFeature
     }
 
     internal static bool PassiveSideChatVisible =>
-        Enabled
+        SideChatEnabled
         && State.OwnIdentity != 0
         && MySession.Static?.LocalCharacter != null
         && MyHud.IsVisible
@@ -265,7 +280,7 @@ internal static partial class CommsFeature
         // Keep Keen's rendering for the stock quick-chat screen and whenever
         // neither Side Chat presentation owns the HUD.
         private static bool Prefix() =>
-            !Enabled
+            !SideChatEnabled
             || (
                 !PassiveSideChatVisible
                 && !MyScreenManager.ExistsScreenOfType(typeof(SideChatScreen))
@@ -273,8 +288,7 @@ internal static partial class CommsFeature
     }
 
     private static bool CanOpenChat() =>
-        Enabled
-        && !MyGuiScreenTerminal.IsOpen
+        !MyGuiScreenTerminal.IsOpen
         && !MyGuiScreenGamePlay.DisableInput
         && !MySandboxGame.IsPaused
         && !VRage.Profiler.MyRenderProfiler.ProfilerVisible

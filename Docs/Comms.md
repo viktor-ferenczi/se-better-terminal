@@ -21,7 +21,8 @@ Side Chat stays on the gameplay HUD and shows the most recently selected public
 channel. The transcript uses a mostly transparent tint and the Enhanced Comms
 message colors. Use the game's **Chat Screen** binding to enter compose mode.
 Hover over **Faction**, **Global** and **Nearby** for their names and status.
-Escape or a successful send returns input to gameplay. **Shift+Enter** still
+Press **Enter** to send. Escape or a successful send returns input to gameplay.
+With Side Chat enabled, **Shift+Enter** still
 opens the stock HUD chat by default, including Keen's chat commands.
 
 Up to two unread whisper senders appear beside the gray divider. Each tile uses
@@ -71,9 +72,12 @@ faction can be wide enough that not every member should know your coordinates,
 like a public faction all players of a server join. Private conversations are
 never restricted.
 
-The rules also apply to messages sent from the stock HUD chat.
+The GPS sharing rules also apply when using a stock chat screen while either
+enhanced surface is enabled.
 
-Uncheck **Enhanced Comms** in Better Terminal settings to restore stock
-Comms and its native shortcuts. This also pauses the enhanced chat's local
-history tracking. Existing transcript files remain available if you re-enable
-the feature.
+In Better Terminal settings, the **Comms** section has separate switches for
+**Enhanced Terminal Comms** and **Side Chat**. Turning either one off restores
+the corresponding stock screen. Local history tracking pauses when both are
+off. Existing transcript files remain available after re-enabling either
+surface. **Side Chat background (%)** adjusts the gameplay transcript backdrop
+from transparent to opaque and defaults to 10%.

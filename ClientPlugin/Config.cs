@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -28,7 +29,10 @@ namespace ClientPlugin
         private DoubleClickAction doubleClickAction = DoubleClickAction.None;
         private bool enableShipOrganizer = true;
         private bool organizerPrefixShipName = true;
-        private bool enableEnhancedComms = true;
+        private bool? legacyEnableEnhancedComms;
+        private bool? enableTerminalComms;
+        private bool? enableSideChat;
+        private int sideChatBackgroundOpacity = 10;
 
         #endregion
 
@@ -57,14 +61,44 @@ namespace ClientPlugin
 
         [Separator("Comms")]
         [Checkbox(
-            label: "Enhanced Comms",
-            description: "Uncheck to restore the stock Terminal tab and chat shortcuts"
+            label: "Enhanced Terminal Comms",
+            description: "Uncheck to restore the stock Comms tab in the Terminal"
         )]
-        public bool EnableEnhancedComms
+        public bool EnableTerminalComms
         {
-            get => enableEnhancedComms;
-            set => SetField(ref enableEnhancedComms, value);
+            get => enableTerminalComms ?? legacyEnableEnhancedComms ?? true;
+            set => SetField(ref enableTerminalComms, value);
         }
+
+        [Checkbox(label: "Side Chat", description: "Uncheck to restore the stock HUD chat")]
+        public bool EnableSideChat
+        {
+            get => enableSideChat ?? legacyEnableEnhancedComms ?? true;
+            set => SetField(ref enableSideChat, value);
+        }
+
+        [Slider(
+            0,
+            100,
+            type: SliderAttribute.SliderType.Integer,
+            label: "Side Chat background (%)",
+            description: "Opacity of the Side Chat HUD background"
+        )]
+        public int SideChatBackgroundOpacity
+        {
+            get => sideChatBackgroundOpacity;
+            set => SetField(ref sideChatBackgroundOpacity, Math.Clamp(value, 0, 100));
+        }
+
+        // Read the old shared switch as a fallback for either missing setting.
+        [XmlElement("EnableEnhancedComms")]
+        public bool LegacyEnableEnhancedComms
+        {
+            get => legacyEnableEnhancedComms ?? true;
+            set => legacyEnableEnhancedComms = value;
+        }
+
+        public bool ShouldSerializeLegacyEnableEnhancedComms() => false;
 
         [XmlIgnore]
         [Checkbox(
