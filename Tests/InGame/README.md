@@ -55,3 +55,13 @@ SE_REMOTE_URL=http://127.0.0.1:PORT python3 Tests/InGame/avatar_rig.py comms.png
 ```
 
 It saves a screenshot of Comms and passes when Taxi1 got the initials tile.
+
+The GPS sharing rules (Allow, Deny and Confirm for Global and Faction chat)
+have their own check, which needs only one Better Terminal client with a world
+open. It sets each rule in Comms settings, sends messages with GPS coordinates
+and answers the confirmation dialog. Add `--faction` if the character is in a
+faction.
+
+```sh
+SE_REMOTE_URL=http://127.0.0.1:PORT python3 Tests/InGame/gps_rig.py --evidence evidence
+```
