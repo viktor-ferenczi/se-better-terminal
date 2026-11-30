@@ -5,6 +5,8 @@ directory, private conversations, transcript search and copy, and optional
 local history for each server and account. It uses the game's Global, Faction,
 and private chat delivery.
 
+![Enhanced Comms](Comms.png "Enhanced Comms")
+
 The game's **Chat Screen** binding opens enhanced Comms. **Shift+Enter**
 opens the stock HUD chat by default. With **Open direct messages with
 Interact** enabled, a reachable player gets the game's yellow interaction

@@ -13,6 +13,8 @@ refresh the list. **Default** restores the game's order.
 | Time limit | Shortest limit first. |
 | Collateral | Lowest starting deposit first. |
 
+![Sorting contracts](Contracts.png "Sorting contracts")
+
 Contracts without a distance omit the distance row and appear after every
 known distance, including 0 m. Missing danger tiers appear as **N/A** on the card
 when sorted by danger. Contracts without a time limit keep the game's
