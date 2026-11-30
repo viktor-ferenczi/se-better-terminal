@@ -89,6 +89,7 @@ public sealed class ChatEntry
     public string Text { get; set; }
     public string Author { get; set; }
     public DateTime Timestamp { get; set; }
+    internal bool IsNearby { get; init; }
 }
 
 internal sealed class ChatPlayer
@@ -148,6 +149,7 @@ internal sealed partial class ChatState
     internal ChatOptions Options { get; }
     internal SideChatSession SideChat { get; private set; } = new();
     internal IReadOnlyList<ChatEntry> Nearby => nearby;
+    internal bool HasUnreadNearby => nearby.Exists(unread.Contains);
     internal int Revision { get; private set; }
     internal bool CanPersist => scope != null;
     internal bool LogsEnabled => CanPersist && Options.LoggedScopes.Contains(scope);
@@ -581,6 +583,7 @@ internal sealed partial class ChatState
         nearby.Add(
             new ChatEntry
             {
+                IsNearby = true,
                 Sender = sender,
                 Author = name,
                 Text = text,
@@ -588,7 +591,10 @@ internal sealed partial class ChatState
             }
         );
         if (nearby.Count > 140)
+        {
+            unread.Remove(nearby[0]);
             nearby.RemoveAt(0);
+        }
         Revision++;
     }
 
@@ -662,6 +668,8 @@ internal sealed partial class ChatState
 
     private (ChatChannel Channel, long Target)? ConversationKey(ChatEntry entry)
     {
+        if (entry.IsNearby)
+            return null;
         if (entry.Channel == ChatChannel.Private)
         {
             var peer = Peer(entry, OwnIdentity);

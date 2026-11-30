@@ -55,7 +55,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private readonly CommsSurface panel;
     private readonly CommsSurface direct;
     private readonly CommsSurface history;
-    private readonly MyGuiControlButton[] channelButtons = new MyGuiControlButton[Channels.Length];
+    private readonly HudButton[] channelButtons = new HudButton[Channels.Length];
     private readonly List<(ChatEntry Entry, float Top, float Bottom)> rowBounds = new();
     private readonly MyGuiControlLabel recipient;
     private readonly MyGuiControlLabel feedback;
@@ -272,15 +272,37 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             activateOnMouseRelease: true
         )
     {
-        protected override void DrawBackground(float transitionAlpha) =>
+        internal bool HasUnread { get; set; }
+
+        protected override void DrawBackground(float transitionAlpha)
+        {
             base.DrawBackground(
                 transitionAlpha
                     * HudOpacity
                     * (prominent || Checked || HasHighlight || HasFocus ? 0.85f : 0.38f)
             );
+            if (!HasUnread)
+                return;
+
+            // Match the native button's pixel origin while its internal padding is applied.
+            var topLeft = new Vector2I(
+                MyGuiManager.GetScreenCoordinateFromNormalizedCoordinate(
+                    GetPositionAbsoluteTopLeft()
+                )
+            );
+            var pixels = new Vector2I(MyGuiManager.GetScreenSizeFromNormalizedSize(Size));
+            var leg = (int)MathF.Round(MyGuiManager.GetScreenSizeFromNormalizedSize(Units(0, 8)).Y);
+            MyGuiManager.DrawSpriteBatch(
+                MyGuiConstants.LISTBOX_ITEM_NEW_CONTENT_HIGHLIGHT_TEXTURE,
+                new Rectangle(topLeft.X + pixels.X - leg, topLeft.Y, leg, leg),
+                new Color(1f, 1f, 1f, transitionAlpha),
+                ignoreBounds: false,
+                waitTillLoaded: true
+            );
+        }
     }
 
-    private static MyGuiControlButton PutButton(
+    private static HudButton PutButton(
         CommsSurface parent,
         string name,
         float x,
@@ -333,7 +355,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             drawn
             && m_transitionAlpha >= 1f
             && MyScreenManager.GetScreenWithFocus() == this
-            && GameChannel(Selection.Audience).HasValue
             && scroll != null
         )
         {
@@ -370,13 +391,28 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         }
     }
 
-    private void UpdateQuickPeers()
+    private void UpdateUnread()
     {
-        var unread = state
-            .UnreadConversations()
-            .Where(key => key.Channel == ChatChannel.Private)
-            .Select(key => key.Target)
-            .ToHashSet();
+        var unread = state.UnreadConversations();
+        for (var index = 0; index < Channels.Length; index++)
+            channelButtons[index].HasUnread = Channels[index] switch
+            {
+                SideChatAudience.Global => unread.Contains((ChatChannel.Global, 0)),
+                SideChatAudience.Faction => unread.Contains(
+                    (ChatChannel.Faction, state.Faction?.FactionId ?? 0)
+                ),
+                _ => state.HasUnreadNearby,
+            };
+        UpdateQuickPeers(
+            unread
+                .Where(key => key.Channel == ChatChannel.Private)
+                .Select(key => key.Target)
+                .ToHashSet()
+        );
+    }
+
+    private void UpdateQuickPeers(HashSet<long> unread)
+    {
         var pixels = (int)
             Math.Ceiling(MyGuiManager.GetScreenSizeFromNormalizedSize(Units(0, AvatarSize)).Y);
         var next = session
@@ -470,7 +506,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             var latest = entries.Reverse().Take(RecentLimit).Reverse().ToArray();
             if (scroll == null || changedAudience || !shown.SequenceEqual(latest))
                 BuildHistory(latest, stayAtEnd: changedAudience);
-            UpdateQuickPeers();
+            UpdateUnread();
             displayed = selection;
             stateRevision = state.Revision;
         }

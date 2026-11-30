@@ -20,6 +20,9 @@ your existing chat settings and history.
 Side Chat stays on the gameplay HUD and shows the most recently selected public
 channel. Use the game's **Chat Screen** binding to enter compose mode.
 Hover over **Global**, **Faction** and **Nearby** for their names and status.
+Keen's pale-blue new-content triangle marks unread channel rows. The marker
+clears after those rows are visible in the focused composer. The passive HUD
+leaves them unread.
 Press **Enter** or click the paper plane to send. In the Side Chat composer,
 **Shift+Enter** inserts a line break and **Ctrl+Enter** opens **Terminal → Comms**.
 **Ctrl+PageUp** and **Ctrl+PageDown** cycle the channel tabs and wrap at the
