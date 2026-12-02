@@ -421,6 +421,9 @@ internal sealed partial class CommsPage
         playerTable.SetColumnName(2, new StringBuilder("Distance"));
         playerTable.ItemSelected += (table, args) =>
         {
+            // A click below the last row selects a row index past the end
+            if (args.RowIndex >= table.RowsCount)
+                return;
             if (table.GetRow(args.RowIndex)?.UserData is long peer)
                 Defer(() => Select(ChatChannel.Private, peer));
         };

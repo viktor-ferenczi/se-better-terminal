@@ -26,6 +26,8 @@ namespace ClientPlugin.Logic
 
         private readonly MyTerminalControlPanel controlPanel;
 
+        public MyTerminalControlPanel ControlPanel => controlPanel;
+
         private bool showDefaultNames;
 
         private bool groupRenamingInitialized;
