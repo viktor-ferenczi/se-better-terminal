@@ -86,7 +86,7 @@ def page_keys(api, folder: Path) -> list[str]:
     return [
         f"pagedown {'PASS' if top == 0 and down == rows else 'FAIL'}"
         f" first row {top} -> {down}, {rows} rows a page",
-        f"pageup {'PASS' if up == 0 else 'FAIL'} first row {down} -> {up}",
+        f"pageup {'PASS' if down > 0 and up == 0 else 'FAIL'} first row {down} -> {up}",
     ]
 
 
