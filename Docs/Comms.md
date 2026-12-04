@@ -126,9 +126,9 @@ Terminal → Comms with that player selected when available in its roster.
 When Better Quick Chat is off, either binding opens Better Comms if enabled.
 With both surfaces off or without a reachable player, Interact works as usual.
 
-The Side Chat backdrop is fixed at 10%, the previous default. It covers the
-strip and transcript in gameplay and extends to the bottom of the compose
-row while editing. The text and icon foregrounds draw at their normal opacity
+The Side Chat backdrop is fixed at 10%, the previous default. It shows only
+in compose mode, from the strip to the bottom of the compose row. The closed
+panel has no backdrop, like the stock chat, and relies on shadowed text. The text and icon foregrounds draw at their normal opacity
 once the screen transition settles. The channel button backgrounds and
 composer use the game's HUD background opacity, with the composer's native
 textbox textures.
@@ -136,5 +136,4 @@ textbox textures.
 Keen's stock transcript has no backdrop and uses shadowed text. Its fade
 starts after ten seconds without an update. Keeping stock compose open refreshes
 that timer, and its textbox draws the native texture at the screen's
-transition alpha. Side Chat leaves the passive transcript visible and keeps
-the same backdrop tint while composing.
+transition alpha. Side Chat leaves the passive transcript visible.

@@ -369,17 +369,16 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         return true;
     }
 
-    private void DrawBackdrop(float alpha, bool strip = true)
+    private void DrawBackdrop(float alpha)
     {
-        var top = strip ? 0 : HistoryTop * Y;
-        var bottom =
+        var height =
             draft?.Visible == true
                 ? (ComposeTop + ComposeInset) * Y + ComposeHeight
                 : HistoryBottom * Y;
         MyGuiManager.DrawSpriteBatch(
             BlankTexture,
-            GetPositionAbsoluteTopLeft() + new Vector2(0, top),
-            new Vector2(Width * X, bottom - top),
+            GetPositionAbsoluteTopLeft(),
+            new Vector2(Width * X, height),
             new Color(16, 26, 32, (int)MathF.Round(BackdropAlpha * alpha)),
             TopLeft
         );
@@ -392,8 +391,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         // Outside compose mode the strip shows only while a whisper is unread.
         // Draw the transcript alone otherwise: a visibility change on the
         // strip would not reach a panel that is drawn without being updated.
+        // Like the stock HUD chat, the closed panel has no backdrop.
         var strip = quick.Any(slot => slot.Unread);
-        DrawBackdrop(1f, strip);
         if (strip)
             panel.Draw(1f, 1f);
         else
