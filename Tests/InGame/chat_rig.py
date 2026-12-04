@@ -1,0 +1,476 @@
+"""Side Chat against a dedicated server, and the stock chat for comparison (SE-2259).
+
+Starts a Magnetar server with DirectTransport and one headless Pulsar client
+with Remote, DirectTransport, the ChatProbe test plugin and, in the `bt` mode,
+Better Terminal compiled from a working copy. The `vanilla` mode leaves Better
+Terminal out and runs the same steps on the stock HUD chat. Linux only.
+
+Checks, by the support ticket they cover:
+- DIS-0129: a message a mod shows on the HUD only is in every Side Chat tab.
+- DIS-0135: mods see the chat input as open (Text HUD API's F2 needs that).
+- DIS-0131: Up and Down recall the messages sent before.
+- DIS-0136: a server command sent from the Faction tab has its replies right
+  below it there, and not in Global.
+- DIS-0130: the HUD transcript fades out after the (shortened) fade-out time
+  and comes back with a new message.
+
+Environment: RIG_ROOT (scratch folder), RIG_SRC (holds remote/ and dt/),
+RIG_BT (the Better Terminal working copy), RIG_SLOT, RIG_NEW_INSTANCE
+(new-pulsar-instance.sh), RIG_DS_CFG (a SpaceEngineers-Dedicated.cfg to start
+from), optionally RIG_BIN64, RIG_DS64, RIG_MAGNETAR, RIG_PULSAR and RIG_GAME_CFG.
+
+    uv run --with httpx python chat_rig.py bt|vanilla [--evidence DIR]
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+HOME = Path.home()
+ROOT = Path(os.environ["RIG_ROOT"])
+SRC = Path(os.environ["RIG_SRC"])
+BT = Path(os.environ["RIG_BT"])
+SLOT = int(os.environ["RIG_SLOT"])
+DS64 = Path(
+    os.environ.get(
+        "RIG_DS64",
+        HOME / ".steam/steam/steamapps/common/SpaceEngineersDedicatedServer/DedicatedServer64",
+    )
+)
+BIN64 = Path(
+    os.environ.get("RIG_BIN64", HOME / ".steam/steam/steamapps/common/SpaceEngineers/Bin64")
+)
+MAGNETAR = Path(os.environ.get("RIG_MAGNETAR", HOME / ".config/Magnetar"))
+PULSAR_TEMPLATE = Path(os.environ.get("RIG_PULSAR", HOME / ".config/Pulsar"))
+NEW_INSTANCE = Path(os.environ["RIG_NEW_INSTANCE"])
+GAME_CFG = Path(
+    os.environ.get("RIG_GAME_CFG", HOME / ".config/SpaceEngineers/SpaceEngineers.cfg")
+)
+DS_CFG = Path(os.environ["RIG_DS_CFG"])
+
+SERVER_PORT = 28000 + 10 * SLOT
+REMOTE_PORT = 25000 + 10 * SLOT
+CLIENT_ID = 76561199500010000 + 10 * SLOT
+CLIENT_NAME = "ChatTester"
+
+DS = ROOT / "ds0"
+DS_CONFIG = DS / "magnetar"
+DS_DATA = DS / "data"
+WORLD_NAME = "ChatTest"
+WORLD = DS_DATA / "Saves" / WORLD_NAME
+PULSAR = ROOT / "c0"
+LAUNCHER = PULSAR / "ChatTestInterim.bin"
+APPDATA = ROOT / "c0-data"
+PROBE = ROOT / "probe"
+PROBE_SRC = Path(__file__).resolve().parent / "ChatProbe"
+PROBE_ID = "4E1B7A60-2C9D-4F83-B5E2-2259C0DE0002"
+HUD_MESSAGE = "20 transfer requested"
+
+sys.path.insert(0, str(SRC / "remote" / "skills" / "se-remote"))
+from se_remote import RemoteAPI  # noqa: E402
+
+results: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str) -> None:
+    results.append((name, ok, detail))
+    print(f"CHECK {'PASS' if ok else 'FAIL'} {name}: {detail}", flush=True)
+
+
+# --- server --------------------------------------------------------------------
+
+
+def sub(path: Path, pattern: str, repl: str, min_count: int = 1) -> None:
+    text = path.read_text(encoding="utf-8-sig")
+    text, count = re.subn(pattern, lambda _: repl, text, flags=re.S)
+    assert count >= min_count, (path.name, pattern)
+    path.write_text(text, encoding="utf-8")
+
+
+def prepare_world() -> None:
+    shutil.rmtree(WORLD, ignore_errors=True)
+    WORLD.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(SRC / "remote" / "Worlds" / "RemoteAPITestSpace.zip") as z:
+        z.extractall(WORLD.parent)
+    (WORLD.parent / "RemoteAPITestSpace").rename(WORLD)
+    (WORLD / "SANDBOX_0_0_0_.sbsB5").unlink()
+    for name in ("Sandbox.sbc", "Sandbox_config.sbc"):
+        path = WORLD / name
+        sub(path, r"<OnlineMode>\w+</OnlineMode>", "<OnlineMode>PUBLIC</OnlineMode>")
+        sub(path, r"<SessionName>.*?</SessionName>", f"<SessionName>{WORLD_NAME}</SessionName>")
+    sub(
+        WORLD / "Sandbox.sbc",
+        r"<ClientId>0</ClientId>\s*<SerialId>0</SerialId>\s*<HashedId>\d+</HashedId>",
+        f"<ClientId>{CLIENT_ID}</ClientId><SerialId>0</SerialId>",
+    )
+    sub(WORLD / "Sandbox.sbc", r"<Connected>true</Connected>", "<Connected>false</Connected>")
+
+
+def register_source(sources: Path, name: str, folder: Path, file: str) -> None:
+    tree = ET.parse(sources)
+    local = tree.getroot().find("LocalPluginSources")
+    if local is None:
+        local = ET.SubElement(tree.getroot(), "LocalPluginSources")
+    for plugin in local.findall("LocalPlugin"):
+        if plugin.findtext("Name") in (name, "linux-compat", "dotnet-compat", "bugfixes"):
+            local.remove(plugin)
+    plugin = ET.SubElement(local, "LocalPlugin")
+    for tag, value in (("Name", name), ("Folder", str(folder)), ("File", file), ("Enabled", "true")):
+        ET.SubElement(plugin, tag).text = value
+    tree.write(sources, encoding="utf-8", xml_declaration=True)
+
+
+def profile(github_ids, dev_ids) -> str:
+    github = "".join(f"<GitHubPluginConfig><Id>{i}</Id></GitHubPluginConfig>" for i in github_ids)
+    dev = "".join(
+        f"<LocalFolderConfig><Id>{i}</Id><DebugBuild>false</DebugBuild></LocalFolderConfig>"
+        for i in dev_ids
+    )
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<Profile xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+        'xmlns:xsd="http://www.w3.org/2001/XMLSchema">'
+        f"<Name>Current</Name><GitHub>{github}</GitHub><DevFolder>{dev}</DevFolder>"
+        "<Local /><Mods /></Profile>\n"
+    )
+
+
+def prepare_server() -> None:
+    prepare_world()
+    if not (DS_CONFIG / "Sources").exists():
+        DS_CONFIG.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(MAGNETAR / "Magnetar" / "Sources", DS_CONFIG / "Sources")
+    register_source(DS_CONFIG / "Sources" / "sources.xml", "direct-transport", SRC / "dt", "DirectTransportServer.xml")
+    (DS_CONFIG / "Profiles").mkdir(exist_ok=True)
+    (DS_CONFIG / "Profiles" / "Current.xml").write_text(profile([], ["direct-transport"]), encoding="utf-8")
+
+    text = DS_CFG.read_text(encoding="utf-8-sig")
+    for tag, value in {
+        "IP": "127.0.0.1",
+        "ServerPort": SERVER_PORT,
+        "SteamPort": SERVER_PORT + 1000,
+        "ServerName": "Chat Test",
+        "WorldName": WORLD_NAME,
+        "PauseGameWhenEmpty": "false",
+        "AutoRestartEnabled": "false",
+        "IgnoreLastSession": "true",
+        "RemoteApiEnabled": "false",
+        "LoadWorld": WORLD,
+        # !save answers twice, and only to an admin
+        "Administrators": f"<unsignedLong>{CLIENT_ID}</unsignedLong>",
+    }.items():
+        text, count = re.subn(
+            rf"<{tag}>.*?</{tag}>|<{tag} />",
+            lambda _, tag=tag, value=value: f"<{tag}>{value}</{tag}>",
+            text,
+            flags=re.S,
+        )
+        assert count == 1, tag
+    DS_DATA.mkdir(parents=True, exist_ok=True)
+    (DS_DATA / "SpaceEngineers-Dedicated.cfg").write_text(text, encoding="utf-8")
+
+
+def pid_alive(pid_file: Path, marker: str) -> int | None:
+    try:
+        pid = int(pid_file.read_text())
+        if marker.encode() in Path(f"/proc/{pid}/cmdline").read_bytes():
+            return pid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def start_server(timeout: float = 300) -> None:
+    log = DS / "server.log"
+    process = subprocess.Popen(
+        [
+            str(MAGNETAR / "MagnetarInterim.bin"),
+            "-multiInstance", "-stableLogs", "-noimplicitmod", "-consent", "deny",
+            "-config", str(DS_CONFIG), "-ds64", str(DS64), "-path", str(DS_DATA),
+        ],
+        cwd=MAGNETAR,
+        env={**os.environ, "SE_DIRECT_TRANSPORT": "1"},
+        stdout=open(log, "w"),
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    (DS / "server.pid").write_text(str(process.pid))
+    deadline = time.monotonic() + timeout
+    while "Game ready" not in log.read_text(errors="replace"):
+        if process.poll() is not None or time.monotonic() > deadline:
+            raise RuntimeError(f"The server did not get ready, see {log}")
+        time.sleep(1)
+
+
+def stop(pid_file: Path, marker: Path, timeout: float = 60) -> None:
+    pid = pid_alive(pid_file, str(marker))
+    if pid is None:
+        return
+    os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + timeout
+    while pid_alive(pid_file, str(marker)):
+        if time.monotonic() > deadline:
+            os.kill(pid, signal.SIGKILL)
+            break
+        time.sleep(1)
+
+
+# --- client --------------------------------------------------------------------
+
+
+def prepare_client(mode: str) -> None:
+    if not LAUNCHER.exists():
+        shutil.rmtree(PULSAR, ignore_errors=True)
+        subprocess.run([str(NEW_INSTANCE), str(PULSAR), str(PULSAR_TEMPLATE)], check=True, stdout=subprocess.DEVNULL)
+        shutil.copy2(PULSAR / "Interim.bin", LAUNCHER)
+        for name in ("config.xml", "Sources", "Profiles", "GitHub"):
+            source = PULSAR_TEMPLATE / "Interim" / name
+            if source.is_dir():
+                shutil.copytree(source, PULSAR / "Interim" / name)
+            elif source.exists():
+                (PULSAR / "Interim").mkdir(exist_ok=True)
+                shutil.copy2(source, PULSAR / "Interim" / name)
+        (PULSAR / "Legacy").symlink_to("Interim")
+    data = PULSAR / "Interim"
+    sources = data / "Sources" / "sources.xml"
+    register_source(sources, "remote", SRC / "remote", "Remote.xml")
+    register_source(sources, "direct-transport", SRC / "dt", "DirectTransportClient.xml")
+    register_source(sources, "chat-probe", PROBE_SRC, "ChatProbe.xml")
+    dev = ["remote", "direct-transport", PROBE_ID]
+    if mode == "bt":
+        register_source(sources, "better-terminal", BT, "BetterTerminal.xml")
+        dev.append(re.search(r"<Id>(.*?)</Id>", (BT / "BetterTerminal.xml").read_text()).group(1))
+    (data / "Profiles" / "Current.xml").write_text(
+        profile([], dev), encoding="utf-8"
+    )
+
+    shutil.rmtree(APPDATA, ignore_errors=True)
+    APPDATA.mkdir(parents=True)
+    (APPDATA / "Remote.cfg").write_text(
+        f"""<?xml version="1.0" encoding="utf-8"?>
+<PluginConfig xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Enabled>true</Enabled>
+  <ListenIP>127.0.0.1</ListenIP>
+  <ListenPort>{REMOTE_PORT}</ListenPort>
+  <AdminPassword>SpaceEngineers</AdminPassword>
+</PluginConfig>
+""",
+        encoding="utf-8",
+    )
+    shutil.copy(GAME_CFG, APPDATA / "SpaceEngineers.cfg")
+    shutil.rmtree(PROBE, ignore_errors=True)
+    PROBE.mkdir(parents=True)
+
+
+def start_client() -> RemoteAPI:
+    log = open(APPDATA / "launch.log", "w")
+    process = subprocess.Popen(
+        [
+            str(LAUNCHER),
+            "-multiInstance", "-lazySteam", "--no-steam", "-noprompt", "-noupdate", "-nosplash",
+            "-stablelogs", "-sources", "-appdata", str(APPDATA), "-bin64", str(BIN64),
+            "--headless", "--no-audio", "--quality", "minimal", "--resolution", "1280x720",
+            "--connect", f"127.0.0.1:{SERVER_PORT}", "--client-id", str(CLIENT_ID), "--client-name", CLIENT_NAME,
+        ],
+        cwd=PULSAR,
+        env={**os.environ, "CHATPROBE_DIR": str(PROBE)},
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    (APPDATA / "game.pid").write_text(str(process.pid))
+    api = RemoteAPI(f"http://127.0.0.1:{REMOTE_PORT}", username="admin", password="SpaceEngineers")
+    api.wait_for_api(max_wait=300)
+    deadline = time.monotonic() + 420
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError("The client exited, see c0-data/launch.log")
+        try:
+            if api.get_state().get("ready") and api.get_character().get("state") not in (None, "dead"):
+                return api
+        except Exception:  # noqa: BLE001 -- not in the world yet
+            pass
+        time.sleep(2)
+    raise TimeoutError("The client has no character in the world")
+
+
+# --- the test ------------------------------------------------------------------
+
+
+def probe(command: str, timeout: float = 20) -> str:
+    out = PROBE / "out"
+    seen = out.read_text() if out.exists() else ""
+    (PROBE / "cmd").write_text(command)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        text = out.read_text() if out.exists() else ""
+        if len(text) > len(seen):
+            line = text[len(seen) :].strip()
+            return line.split(" ", 1)[1] if " " in line else ""
+        time.sleep(0.2)
+    return "(no answer)"
+
+
+def wait_probe(command: str, accept, timeout: float = 15) -> str:
+    deadline = time.monotonic() + timeout
+    value = probe(command)
+    while not accept(value) and time.monotonic() < deadline:
+        time.sleep(0.3)
+        value = probe(command)
+    return value
+
+
+class Chat:
+    def __init__(self, api: RemoteAPI, mode: str, evidence: Path | None):
+        self.api = api
+        self.bt = mode == "bt"
+        self.evidence = evidence
+
+    def shot(self, name: str) -> None:
+        if self.evidence:
+            self.evidence.mkdir(parents=True, exist_ok=True)
+            (self.evidence / f"{name}.png").write_bytes(self.api.screenshot_bytes())
+
+    def open(self) -> bool:
+        self.api.key("Enter")
+        screen = wait_probe("screen", lambda s: s != "MyGuiScreenGamePlay", timeout=5)
+        return screen in ("Better Side Chat", "MyGuiScreenChat")
+
+    def close(self) -> None:
+        self.api.key("Escape")
+        wait_probe("screen", lambda s: s == "MyGuiScreenGamePlay", timeout=5)
+
+    def send(self, text: str) -> None:
+        self.api.type_text(text)
+        wait_probe("draft", lambda d: d == text, timeout=5)
+        self.api.key("Enter")
+        wait_probe("screen", lambda s: s == "MyGuiScreenGamePlay", timeout=5)
+
+    def tab(self, step: int) -> None:
+        self.api.key("PageDown" if step > 0 else "PageUp", ["LeftControl"])
+        time.sleep(0.5)
+
+    def rows(self) -> list[str]:
+        return probe("transcript").split(" ¦ ")
+
+
+def run_checks(chat: Chat) -> None:
+    setup = probe("setup", timeout=30)
+    check("setup", setup.startswith("faction"), setup)
+
+    # DIS-0129
+    probe(f"show GV Sorter|{HUD_MESSAGE}")
+    time.sleep(1)
+    chat.shot("1-hud-message")
+    check("chat input opens", chat.open(), probe("screen"))
+    tabs = ["Global", "Faction", "Nearby"] if chat.bt else ["HUD"]
+    for index, tab in enumerate(tabs):
+        if index:
+            chat.tab(1)
+        rows = chat.rows()
+        check(f"HUD-only mod message in {tab}", HUD_MESSAGE in rows, f"{len(rows)} rows, last: {rows[-3:]}")
+    if chat.bt:
+        chat.tab(1)  # back to Global
+
+    # DIS-0135
+    value = probe("chatentry")
+    check("mods see the chat input open", value == "True", f"ChatEntryVisible={value}")
+    chat.close()
+    value = probe("chatentry")
+    check("mods see the chat input closed", value == "False", f"ChatEntryVisible={value}")
+
+    # DIS-0131
+    chat.send("hello one")
+    chat.open()
+    chat.send("hello two")
+    chat.open()
+    recalled = []
+    for key in ("Up", "Up", "Up", "Down", "Down"):
+        chat.api.key(key)
+        time.sleep(0.4)
+        recalled.append(probe("draft"))
+    check(
+        "Up and Down recall sent messages",
+        recalled == ["hello two", "hello one", "hello one", "hello two", ""],
+        str(recalled),
+    )
+    chat.close()
+
+    # DIS-0136
+    chat.open()
+    if chat.bt:
+        chat.tab(1)  # Faction
+    chat.send("!save")
+    time.sleep(1)
+    deadline = time.monotonic() + 20
+    chat.open()
+    rows = chat.rows()
+    while "World saved." not in rows and time.monotonic() < deadline:
+        time.sleep(1)
+        rows = chat.rows()
+    chat.shot("2-command-replies")
+    tail = rows[rows.index("!save") :] if "!save" in rows else rows[-4:]
+    check(
+        "command replies right below the command",
+        tail[:3] == ["!save", "Saving world…", "World saved."] if chat.bt else "World saved." in rows,
+        str(tail[:4]),
+    )
+    if chat.bt:
+        chat.tab(-1)  # Global
+        rows = chat.rows()
+        check("the replies are not in Global", "World saved." not in rows, f"last: {rows[-3:]}")
+    chat.close()
+
+    # DIS-0130
+    started = time.monotonic()
+    chat.shot("3-closed")
+    value = wait_probe("fade", lambda v: v in ("0", "0.0"), timeout=15)
+    check("the HUD transcript fades out", value in ("0", "0.0"), f"alpha {value} after {time.monotonic() - started:.1f} s")
+    chat.shot("4-faded")
+    probe(f"show GV Sorter|{HUD_MESSAGE} again")
+    value = wait_probe("fade", lambda v: v in ("1", "1.0"), timeout=5)
+    check("a new message shows the transcript again", value in ("1", "1.0"), f"alpha {value}")
+    chat.shot("5-new-message")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["bt", "vanilla"])
+    parser.add_argument("--evidence", type=Path)
+    args = parser.parse_args()
+
+    stop(APPDATA / "game.pid", APPDATA)
+    stop(DS / "server.pid", DS_CONFIG)
+    prepare_server()
+    prepare_client(args.mode)
+    started = time.monotonic()
+    try:
+        start_server()
+        print(f"server ready after {time.monotonic() - started:.0f} s", flush=True)
+        api = start_client()
+        print(f"client in the world after {time.monotonic() - started:.0f} s", flush=True)
+        run_checks(Chat(api, args.mode, args.evidence))
+    except Exception as error:  # noqa: BLE001
+        check("rig", False, f"{type(error).__name__}: {error}")
+    finally:
+        stop(APPDATA / "game.pid", APPDATA, timeout=30)
+        stop(DS / "server.pid", DS_CONFIG)
+    passed = sum(ok for _, ok, _ in results)
+    print(f"RESULT {'PASS' if passed == len(results) else 'FAIL'} {passed}/{len(results)} checks", flush=True)
+    return 0 if passed == len(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

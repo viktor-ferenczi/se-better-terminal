@@ -1,0 +1,199 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Sandbox.Game.Gui;
+using Sandbox.Game.GUI.HudViewers;
+using Sandbox.Game.World;
+using Sandbox.Graphics.GUI;
+using Sandbox.ModAPI;
+using VRage.Plugins;
+using VRage.Utils;
+
+namespace ChatProbe;
+
+// Test hook of chat_rig.py (SE-2259). It reads what the chat shows, with
+// Better Terminal's Side Chat or with the stock chat when Better Terminal is
+// not loaded. The rig writes a command into CHATPROBE_DIR/cmd, the probe
+// appends "<command> <value>" to CHATPROBE_DIR/out.
+//
+// setup             Shortens the HUD chat's fade-out time to 3 s and puts the
+//                   player into a faction of their own (waits for the server).
+// show AUTHOR|TEXT  Shows a message on the HUD only, as a mod does with
+//                   MyAPIGateway.Utilities.ShowMessage.
+// transcript        The texts of the open chat, oldest first, joined by " ¦ ".
+//                   Without an open Side Chat: the stock HUD chat's messages.
+// draft             The text in the open chat input.
+// chatentry         MyAPIGateway.Gui.ChatEntryVisible, which mods read.
+// fade              The alpha of the passive HUD transcript (1 = visible).
+// screen            The focused screen.
+public class Probe : IPlugin
+{
+    private const BindingFlags All =
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+
+    private string dir;
+    private string command;
+    private int frame;
+
+    public void Init(object gameInstance) =>
+        dir = Environment.GetEnvironmentVariable("CHATPROBE_DIR");
+
+    public void Dispose() { }
+
+    public void Update()
+    {
+        if (dir == null || MySession.Static?.LocalCharacter == null)
+            return;
+
+        if (command == null)
+        {
+            var cmd = Path.Combine(dir, "cmd");
+            if (!File.Exists(cmd))
+                return;
+            command = File.ReadAllText(cmd).Trim();
+            File.Delete(cmd);
+            frame = 0;
+        }
+
+        string result;
+        try
+        {
+            result = Step(++frame);
+            if (result == null)
+                return;
+        }
+        catch (Exception e)
+        {
+            result = $"ERROR {e.GetType().Name}: {e.Message}";
+        }
+
+        var name = command.Split(' ')[0];
+        File.AppendAllText(Path.Combine(dir, "out"), $"{name} {result}\n");
+        MyLog.Default.WriteLine($"ChatProbe: {name} {result}");
+        command = null;
+    }
+
+    private string Step(int frame)
+    {
+        var name = command.Split(' ')[0];
+        var argument = command.Length > name.Length ? command.Substring(name.Length + 1) : "";
+        switch (name)
+        {
+            case "setup":
+                return Setup(frame);
+            case "show":
+                var parts = argument.Split(new[] { '|' }, 2);
+                MyAPIGateway.Utilities.ShowMessage(parts[0], parts[1]);
+                return "done";
+            case "transcript":
+                return string.Join(" ¦ ", Transcript());
+            case "draft":
+                return Draft() ?? "(no input)";
+            case "chatentry":
+                return MyAPIGateway.Gui.ChatEntryVisible.ToString();
+            case "fade":
+                return Fade();
+            case "screen":
+                return MyScreenManager.GetScreenWithFocus()?.GetFriendlyName() ?? "(none)";
+        }
+        return "unknown command";
+    }
+
+    private static string Setup(int frame)
+    {
+        MyHudControlChat.FADE_OUT_TIME = 3000f;
+        var factions = MyAPIGateway.Session.Factions;
+        var player = MyAPIGateway.Session.Player.IdentityId;
+        if (factions.TryGetPlayerFaction(player) is { } faction)
+            return "faction " + faction.FactionId;
+        if (frame == 1)
+            factions.CreateFaction(player, "TST", "Chat Test", "", "");
+        return frame > 600 ? "FAIL no faction after 10 s" : null;
+    }
+
+    private static Type BetterTerminal(string name) =>
+        AppDomain
+            .CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType(name, false))
+            .FirstOrDefault(type => type != null);
+
+    private static object SideChat()
+    {
+        var type = BetterTerminal("ClientPlugin.Comms.SideChatScreen");
+        return type == null
+            ? null
+            : MyScreenManager.Screens.FirstOrDefault(screen => type.IsInstanceOfType(screen));
+    }
+
+    private static IEnumerable<string> Transcript()
+    {
+        var side = SideChat();
+        if (side == null)
+            return MyHud.Chat.Messages.Select(message => message.Message).ToList();
+        var controls = Descendants(side).ToList();
+        var transcript = controls.FirstOrDefault(control =>
+            control.Name == "BetterSideChatTranscript"
+        );
+        return Descendants(transcript)
+            .Select(control => control.GetType().GetProperty("Entry", All)?.GetValue(control))
+            .Where(entry => entry != null)
+            .Select(entry => (string)entry.GetType().GetProperty("Text").GetValue(entry))
+            .ToList();
+    }
+
+    private static string Draft()
+    {
+        var side = SideChat();
+        if (side != null)
+            return Descendants(side)
+                .OfType<MyGuiControlMultilineText>()
+                .FirstOrDefault(control => control.Name == "BetterSideChatDraft")
+                ?.Text.ToString();
+        var chat = typeof(MyHudChat).Assembly.GetType("Sandbox.Game.Gui.MyGuiScreenChat");
+        var stock = chat.GetField("Static", All).GetValue(null);
+        return stock == null
+            ? null
+            : ((MyGuiControlTextbox)chat.GetProperty("ChatTextbox", All).GetValue(stock)).Text;
+    }
+
+    private static string Fade()
+    {
+        var feature = BetterTerminal("ClientPlugin.Comms.CommsFeature");
+        if (feature == null)
+            return typeof(MyHudControlChat)
+                .GetField("m_fadeOut", All)
+                .GetValue(MyHud.Chat.ChatControl)
+                .ToString();
+        var passive = feature.GetField("passiveSideChat", All).GetValue(null);
+        if (passive == null)
+            return "(no passive Side Chat)";
+        var fade = passive.GetType().GetField("fade", All);
+        return fade == null ? "(Side Chat does not fade)" : fade.GetValue(passive).ToString();
+    }
+
+    private static IEnumerable<MyGuiControlBase> Descendants(object root)
+    {
+        if (root == null)
+            yield break;
+        foreach (var child in Children(root))
+        {
+            yield return child;
+            foreach (var nested in Descendants(child))
+                yield return nested;
+        }
+    }
+
+    private static IEnumerable<MyGuiControlBase> Children(object parent)
+    {
+        foreach (var member in new[] { "Controls", "Elements" })
+            if (parent.GetType().GetProperty(member, All)?.GetValue(parent) is IEnumerable items)
+                foreach (var item in items)
+                    if (item is MyGuiControlBase control)
+                        yield return control;
+        if (parent.GetType().GetProperty("ScrolledControl", All)?.GetValue(parent) is MyGuiControlBase scrolled)
+            yield return scrolled;
+    }
+}
