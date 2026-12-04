@@ -7,6 +7,7 @@ using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Cube;
 using Sandbox.Game.Gui;
 using Sandbox.Game.World;
+using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
 using VRage.Game.ModAPI;
 using VRage.Input;
@@ -30,6 +31,14 @@ namespace CrashProbe;
 //            panel's block search on the next frame. That one is not caught:
 //            when it throws, the game crashes like it did for the reporter.
 // search     The block search of an open Control Panel still filters the list.
+// shipmode   DIS-0133: the game reinitializes the Control Panel without an
+//            original block, as it does for a rotor head after the grid's
+//            terminal system changed, then the player picks "This ship or
+//            station only" and "This subgrid only" in the mode selector.
+// pageopen   DIS-0134: opens the Control Panel with a block list longer than
+//            three pages, scrolled to the top, for the rig to press Page Up
+//            and Page Down over it. pagecheck reports the list's first
+//            visible row, close closes the terminal.
 public class Probe : IPlugin
 {
     private const int Settle = 30;
@@ -192,6 +201,110 @@ public class Probe : IPlugin
                     MyGuiScreenTerminal.Hide();
                 }
                 return at >= 2 * Settle;
+
+            case "shipmode":
+                if (at == 0)
+                    Open(MyTerminalPageEnum.ControlPanel);
+                else if (at == Settle)
+                {
+                    // What MyGuiScreenTerminal.Update does when the interacted
+                    // entity's terminal system changes and it is no terminal block
+                    var terminal = Terminal;
+                    var panel = Traverse
+                        .Create(terminal)
+                        .Field("m_controllerControlPanel")
+                        .GetValue();
+                    var page = Traverse
+                        .Create(terminal)
+                        .Field("m_terminalTabs")
+                        .GetValue<MyGuiControlTabControl>()
+                        .Controls.GetControlByName("PageControlPanel");
+                    var colorHelper = Traverse.Create(terminal).Field("m_colorHelper").GetValue();
+                    AccessTools.Method(panel.GetType(), "Close").Invoke(panel, null);
+                    AccessTools
+                        .Method(panel.GetType(), "Init")
+                        .Invoke(
+                            panel,
+                            new object[]
+                            {
+                                page,
+                                MySession.Static.LocalHumanPlayer,
+                                block.CubeGrid,
+                                null,
+                                colorHelper,
+                            }
+                        );
+                }
+                else if (at == 2 * Settle)
+                {
+                    var modes = Find<MyGuiControlCombobox>(Terminal, "ModeSelector");
+                    var list = Find<MyGuiControlListbox>(Terminal, "FunctionalBlockListbox");
+                    if (modes == null || list == null)
+                        return Finish(
+                            "ERROR no mode selector or block list (is the block filter on?)"
+                        );
+                    int Shown() =>
+                        list.Items.Count(item => item.Visible && item.UserData is MyTerminalBlock);
+                    var shown = new List<int>();
+                    // Keys 1 and 2: "This ship or station only", "This subgrid only"
+                    result = Caught(() =>
+                    {
+                        foreach (var key in new long[] { 1, 2 })
+                        {
+                            modes.SelectItemByKey(key);
+                            shown.Add(Shown());
+                        }
+                    });
+                    Caught(() => modes.SelectItemByKey(0));
+                    if (result.StartsWith("PASS"))
+                        result = shown.All(n => n > 0)
+                            ? $"PASS shown: ship {shown[0]}, subgrid {shown[1]}"
+                            : $"FAIL shown: {string.Join(", ", shown)}";
+                    MyGuiScreenTerminal.Hide();
+                }
+                return at >= 3 * Settle;
+
+            case "pageopen":
+                if (at == 0)
+                    Open(MyTerminalPageEnum.ControlPanel);
+                else if (at == Settle)
+                {
+                    var list = Find<MyGuiControlListbox>(Terminal, "FunctionalBlockListbox");
+                    if (list == null)
+                        return Finish("ERROR no block list");
+                    var rows = list.VisibleRowsCount;
+                    for (var i = list.Items.Count(item => item.Visible); i < 3 * rows + 2; i++)
+                        list.Add(
+                            new MyGuiControlListbox.Item(
+                                new System.Text.StringBuilder($"Filler {i}")
+                            )
+                        );
+                    list.FirstVisibleRow = 0;
+                    return Finish($"READY rows {rows} items {list.Items.Count}");
+                }
+                return false;
+
+            case "pagecheck":
+            {
+                var list = Find<MyGuiControlListbox>(Terminal, "FunctionalBlockListbox");
+                if (list == null)
+                    return Finish("ERROR no block list");
+                // Where the cursor is, for a failed check; the rig reads the last number
+                var over = MyGuiControlBase.CheckMouseOver(
+                    list.Size,
+                    list.GetPositionAbsoluteCenter(),
+                    MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER
+                );
+                var bar = list.ScrollBar;
+                return Finish(
+                    $"cursor {MyGuiManager.MouseCursorPosition} over list {over}, scrollbar visible {bar.Visible} max {bar.MaxSize} page {bar.PageSize}, first {list.FirstVisibleRow}"
+                );
+            }
+
+            case "close":
+                if (at == 0)
+                    MyGuiScreenTerminal.Hide();
+                return at >= Settle;
 
             default:
                 return Finish("ERROR unknown scenario");

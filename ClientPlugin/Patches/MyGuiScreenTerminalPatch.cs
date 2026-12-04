@@ -128,6 +128,8 @@ namespace ClientPlugin.Patches
         [HarmonyPatch("HandleInput")]
         public static void HandleInputPostfix(MyGuiScreenTerminal __instance)
         {
+            PageScrollLogic.HandleInput(__instance);
+
             if (
                 !Config.Current.EnableContextMenu
                 && Config.Current.DoubleClickAction == DoubleClickAction.None

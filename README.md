@@ -43,6 +43,7 @@ Each feature can be turned ON/OFF in the configuration.
   - [Block context menu](Docs/ControlPanel.md#block-context-menu)
   - [Double-click action](Docs/ControlPanel.md#double-click-action)
   - [Faster list editing with double-click](Docs/ControlPanel.md#faster-list-editing-with-double-click)
+  - [Page Up and Page Down](Docs/ControlPanel.md#page-up-and-page-down)
 - [Ship Organizer](Docs/ShipOrganizer.md)
   - [Reverting](Docs/ShipOrganizer.md#reverting)
 - [Comms](Docs/Comms.md)
