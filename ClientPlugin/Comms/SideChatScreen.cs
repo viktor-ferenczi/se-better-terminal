@@ -23,8 +23,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private const float Margin = 8;
     private const float ContentWidth = Width - 2 * Margin;
     private const float HistoryWidth = ContentWidth - 14;
-    private const float ButtonTop = HistoryHeight + 4;
-    private const float ComposeTop = ButtonTop + ButtonSize + 8;
+    private const float ButtonTop = 3;
+    private const float HistoryTop = 44;
+    private const float HistoryBottom = HistoryTop + HistoryHeight;
+    private const float ComposeTop = HistoryBottom + 42;
     private const float ComposeInset = 8;
     private const float ComposeHeight = 0.032f; // MyGuiScreenChat's textbox height.
     private const float Height = ComposeTop + ComposeInset + ComposeHeight / Y;
@@ -37,9 +39,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private const string BlankTexture = @"Textures\GUI\Blank.dds";
     private const float DividerX = Margin + 3 * ButtonStep + 2;
-    private const float DirectX = DividerX + 9;
-    private const float StatusX = DirectX + QuickSlots * ButtonStep + 4;
-    private const float StatusWidth = Width - Margin - StatusX;
     private static readonly MyGuiControlButton.StyleDefinition SendStyle = new()
     {
         NormalTexture = FitButtonTexture(MyGuiConstants.TEXTURE_BUTTON_SQUARE_SMALL_NORMAL),
@@ -128,14 +127,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             DividerX,
             ButtonTop + 5
         );
-        direct = panel.Block(DirectX, ButtonTop, QuickSlots * ButtonStep, ButtonSize);
-        history = panel.Block(0, 0, Width, HistoryHeight);
+        direct = panel.Block(DividerX + 9, ButtonTop, QuickSlots * ButtonStep, ButtonSize);
+        history = panel.Block(0, HistoryTop, Width, HistoryHeight);
         history.Name = "BetterSideChatTranscript";
 
         if (!composing)
             return;
 
-        recipient = panel.Label("", StatusX, ButtonTop, StatusWidth, 0.65f, "White");
+        recipient = panel.Label("", Margin, HistoryBottom + 22, ContentWidth, 0.65f, "White");
         recipient.Name = "BetterSideChatRecipient";
         // Convert the vertical layout units to the same physical size horizontally.
         var guiPixels = MyGuiManager.GetScreenSizeFromNormalizedSize(Vector2.One);
@@ -180,7 +179,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         shortcuts.AddToolTip("Previous Channel Tab: Ctrl+PageUp");
         shortcuts.AddToolTip("Next Channel Tab: Ctrl+PageDown");
         send.SetToolTip(shortcuts);
-        feedback = panel.Label("", StatusX, ButtonTop + 16, StatusWidth, 0.62f);
+        feedback = panel.Label("", Margin, HistoryBottom + 2, ContentWidth, 0.62f);
         feedback.Name = "BetterSideChatFeedback";
 
         Refresh();
@@ -194,7 +193,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var corner =
             MyGuiScreenHudBase.ConvertHudToNormalizedGuiPosition(ref hud)
             + new Vector2(0.002f, -0.07f);
-        return corner + Units(Width / 2, Height / 2 - HistoryHeight);
+        return corner + Units(Width / 2, Height / 2 - HistoryBottom);
     }
 
     public override string GetFriendlyName() => "Better Side Chat";
@@ -334,7 +333,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var height =
             draft?.Visible == true
                 ? (ComposeTop + ComposeInset) * Y + ComposeHeight
-                : (ButtonTop + ButtonSize + 4) * Y;
+                : HistoryBottom * Y;
         MyGuiManager.DrawSpriteBatch(
             BlankTexture,
             GetPositionAbsoluteTopLeft(),

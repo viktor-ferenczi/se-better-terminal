@@ -19,7 +19,7 @@ your existing chat settings and history.
 
 Side Chat stays on the gameplay HUD and shows the most recently selected public
 channel. Its transcript covers the stock HUD chat at the same size, with the
-channel buttons in a row below it. Use the game's **Chat Screen** binding to
+channel buttons in a row above it. Use the game's **Chat Screen** binding to
 enter compose mode. Hold **Ctrl** with that binding to open
 **Terminal → Comms** directly on the current conversation.
 Hover over **Global**, **Faction** and **Nearby** for their names and status.
@@ -41,7 +41,7 @@ the player's avatar or initials. Select an avatar to read and reply. Once all
 pending messages from that sender have been displayed in a focused transcript,
 their avatar leaves the unread group. A fresh whisper can bring it back.
 A different sender's arrival preserves the active recipient and draft. The
-recipient stays named beside the buttons. Leaving compose mode saves the
+recipient stays named above the composer. Leaving compose mode saves the
 recipient and draft for the next visit.
 
 Enable **Quick Reply** in Better Terminal settings to open a
@@ -108,7 +108,7 @@ When Better Quick Chat is off, either binding opens Better Comms if enabled.
 With both surfaces off or without a reachable player, Interact works as usual.
 
 The Side Chat backdrop is fixed at 10%, the previous default. It covers the
-transcript and strip in gameplay and extends to the bottom of the compose
+strip and transcript in gameplay and extends to the bottom of the compose
 row while editing. The text and icon foregrounds draw at their normal opacity
 once the screen transition settles. The channel button backgrounds and
 composer use the game's HUD background opacity, with the composer's native
