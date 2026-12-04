@@ -41,7 +41,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private const int RecentLimit = 24;
 
     private static readonly Color SelectedColor = new(255, 204, 51);
-    private static readonly Color UnreadColor = new(132, 204, 255);
+    private static readonly Color UnreadColor = new(0, 229, 255);
     private const string BlankTexture = @"Textures\GUI\Blank.dds";
     private const float DividerX = Margin + 3 * ButtonStep + 2;
     private const float DirectX = DividerX + 9;
@@ -289,7 +289,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         )
     {
         internal bool HasUnread { get; set; }
-        internal bool HasUnderline { get; set; }
+        internal bool HasUnreadBorder { get; set; }
 
         protected override void DrawBackground(float transitionAlpha)
         {
@@ -298,7 +298,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     * HudOpacity
                     * (prominent || Checked || HasHighlight || HasFocus ? 0.85f : 0.38f)
             );
-            if (!Checked && !HasUnderline && !HasUnread)
+            if (!Checked && !HasUnreadBorder && !HasUnread)
                 return;
 
             // Match the native button's pixel origin while its internal padding is applied.
@@ -323,19 +323,15 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     waitTillLoaded: true
                 );
 
-            if (HasUnderline)
+            // Yellow frames the selected tab, cyan a player with unread whispers.
+            if (Checked || HasUnreadBorder)
             {
-                // A thick bar under the tile marks a player with unread whispers.
-                var bar = Pixels(4);
-                Fill(0, pixels.Y - bar, pixels.X, bar, UnreadColor);
-            }
-            if (Checked)
-            {
+                var color = Checked ? SelectedColor : UnreadColor;
                 var line = Pixels(2);
-                Fill(0, 0, pixels.X, line, SelectedColor);
-                Fill(0, pixels.Y - line, pixels.X, line, SelectedColor);
-                Fill(0, line, line, pixels.Y - 2 * line, SelectedColor);
-                Fill(pixels.X - line, line, line, pixels.Y - 2 * line, SelectedColor);
+                Fill(0, 0, pixels.X, line, color);
+                Fill(0, pixels.Y - line, pixels.X, line, color);
+                Fill(0, line, line, pixels.Y - 2 * line, color);
+                Fill(pixels.X - line, line, line, pixels.Y - 2 * line, color);
             }
             if (!HasUnread)
                 return;
@@ -373,16 +369,17 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         return true;
     }
 
-    private void DrawBackdrop(float alpha)
+    private void DrawBackdrop(float alpha, bool strip = true)
     {
-        var height =
+        var top = strip ? 0 : HistoryTop * Y;
+        var bottom =
             draft?.Visible == true
                 ? (ComposeTop + ComposeInset) * Y + ComposeHeight
                 : HistoryBottom * Y;
         MyGuiManager.DrawSpriteBatch(
             BlankTexture,
-            GetPositionAbsoluteTopLeft(),
-            new Vector2(Width * X, height),
+            GetPositionAbsoluteTopLeft() + new Vector2(0, top),
+            new Vector2(Width * X, bottom - top),
             new Color(16, 26, 32, (int)MathF.Round(BackdropAlpha * alpha)),
             TopLeft
         );
@@ -392,8 +389,15 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     {
         m_position = GetPanelPosition();
         Refresh();
-        DrawBackdrop(1f);
-        panel.Draw(1f, 1f);
+        // Outside compose mode the strip shows only while a whisper is unread.
+        // Draw the transcript alone otherwise: a visibility change on the
+        // strip would not reach a panel that is drawn without being updated.
+        var strip = quick.Any(slot => slot.Unread);
+        DrawBackdrop(1f, strip);
+        if (strip)
+            panel.Draw(1f, 1f);
+        else
+            history.Draw(1f, 1f);
     }
 
     public override bool Draw()
@@ -429,7 +433,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     : "Faction · Join a faction to send",
                 SideChatAudience.Global => "Global · All players",
                 SideChatAudience.Nearby => state.NearbyAvailable
-                    ? $"Nearby · Whisper to visible players within {ChatState.NearbyRadiusMetres / 1000} km"
+                    ? "Nearby · Whisper to players within 200 m or in radio contact"
                     : "Nearby · Needs multiplayer and a known local position",
                 _ => audience.ToString(),
             };
@@ -465,11 +469,16 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         peerRefreshAge = 0;
         var pixels = (int)
             Math.Ceiling(MyGuiManager.GetScreenSizeFromNormalizedSize(Units(0, AvatarSize)).Y);
-        // Unread whisper senders first, then everyone a Nearby message would reach.
-        var waiting = session.Recents.Where(unread.Contains).ToArray();
-        var nearby = state.NearbyPlayers().Where(state.CanSideWhisper);
-        var next = waiting
-            .Concat(nearby.Except(waiting))
+        // Senders of unread whispers and everyone a Nearby message would reach.
+        // With more players than slots, the unread ones keep theirs.
+        var present = session
+            .Recents.Where(unread.Contains)
+            .Concat(state.NearbyPlayers())
+            .ToHashSet();
+        var strip = session.Strip(present);
+        var spare = QuickSlots - Math.Min(QuickSlots, strip.Count(unread.Contains));
+        var next = strip
+            .Where(peer => unread.Contains(peer) || spare-- > 0)
             .Take(QuickSlots)
             .Select(peer =>
                 (
@@ -497,7 +506,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 () => pending = () => SelectPeer(peer, name)
             );
             tab.Checked = selected;
-            tab.HasUnderline = isUnread;
+            tab.HasUnreadBorder = isUnread;
             tab.SetToolTip(name + (isUnread ? " · Unread whisper" : " · Whisper"));
             var username = state.PlayerName(peer);
             var size = Units(AvatarSize, AvatarSize);
@@ -684,11 +693,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             SideChatAudience.Direct when target == 0 =>
                 "No eligible sender. Choose a channel or a whisper.",
             SideChatAudience.Direct when !state.CanSideWhisper(target) =>
-                "This player is unavailable.",
+                "Out of range and radio contact. Open Comms with Ctrl+Enter.",
             SideChatAudience.Faction when !state.CanSend(ChatChannel.Faction, target) =>
                 "Join a faction to use faction chat.",
-            SideChatAudience.Nearby when !state.NearbyAvailable =>
-                "Nearby needs multiplayer and a known local position.",
+            SideChatAudience.Nearby when !state.NearbyAvailable => ChatState.NearbyNeeds,
             _ when !state.CanSend(ChatChannel.Global, 0) => "Text chat is unavailable.",
             _ => null,
         };
@@ -704,8 +712,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             SideChatAudience.Faction
                 when state.Faction is { } faction && faction.FactionId == target =>
                 "Send to Faction · [" + faction.Tag + "] " + faction.Name,
-            SideChatAudience.Nearby =>
-                $"Whisper to Nearby · {ChatState.NearbyRadiusMetres / 1000} km",
+            SideChatAudience.Nearby => "Whisper to Nearby · 200 m or radio",
             _ => "Send to " + audience,
         };
         var text = session.Draft(Selection);

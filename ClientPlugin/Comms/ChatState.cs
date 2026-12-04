@@ -452,9 +452,6 @@ internal sealed partial class ChatState
     internal void OpenLatestSideReply() =>
         SideChat.OpenLatestReply(identity => RemotePlayer(identity) != null);
 
-    internal bool CanSideWhisper(long identity) =>
-        RemotePlayer(identity) != null && CanSend(ChatChannel.Private, identity);
-
     private MyPlayer RemotePlayer(long identity)
     {
         var players = session?.Players;
@@ -621,6 +618,16 @@ internal sealed partial class ChatState
             if (ConversationKey(message) is { } key)
                 keys.Add(key);
         return keys;
+    }
+
+    // The sender of the most recent whisper that is still unread, or 0.
+    internal long LatestUnreadWhisper()
+    {
+        var senders = UnreadConversations()
+            .Where(key => key.Channel == ChatChannel.Private)
+            .Select(key => key.Target)
+            .ToHashSet();
+        return SideChat.Recents.FirstOrDefault(senders.Contains);
     }
 
     internal Dictionary<long, DateTime> PrivateLastMessages()

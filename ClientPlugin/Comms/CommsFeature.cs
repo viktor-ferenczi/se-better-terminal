@@ -205,13 +205,26 @@ internal static partial class CommsFeature
         )
         {
             if (!SideChatEnabled)
-                return MyControllerHelper.IsControl(
+            {
+                var pressed = MyControllerHelper.IsControl(
                     context,
                     binding,
                     type,
                     joystickOnly,
                     useXinput
                 );
+                // Without Quick Chat, Ctrl with the chat key still opens Better Comms.
+                if (
+                    !pressed
+                    || !TerminalEnabled
+                    || !MyInput.Static.IsAnyCtrlKeyPressed()
+                    || !(MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay)
+                    || !CanOpenChat()
+                )
+                    return pressed;
+                OpenTerminalComms(MySession.Static.LocalCharacter, null, 0);
+                return false;
+            }
 
             if (
                 !(MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay)
@@ -253,6 +266,12 @@ internal static partial class CommsFeature
         {
             State.SideChat.SelectDirect(directTarget, State.PlayerName(directTarget));
             State.Visit(ChatChannel.Private, directTarget);
+        }
+        // Unread whispers come first: open on the latest one.
+        else if (State.LatestUnreadWhisper() is var sender and not 0)
+        {
+            State.SideChat.SelectDirect(sender, State.PlayerName(sender));
+            State.Visit(ChatChannel.Private, sender);
         }
         else if (Config.Current.SideChatReplyToLatest)
             State.OpenLatestSideReply();

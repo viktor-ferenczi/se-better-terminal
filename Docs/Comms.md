@@ -18,10 +18,13 @@ your existing chat settings and history.
 ## Side Chat
 
 Side Chat stays on the gameplay HUD and shows the most recently selected public
-channel. Its transcript covers the stock HUD chat at the same size, with the
+channel. Outside compose mode the buttons show only while a whisper
+is unread. Its transcript covers the stock HUD chat at the same size, with the
 channel buttons in a row above it. Use the game's **Chat Screen** binding to
 enter compose mode. Hold **Ctrl** with that binding to open
-**Terminal → Comms** directly on the current conversation.
+**Terminal → Comms** directly on the current conversation. With
+**Better Quick Chat** off and **Better Comms** on, Ctrl with that binding
+still opens **Terminal → Comms**, and the binding alone opens the stock chat.
 Hover over **Global**, **Faction** and **Nearby** for their names and status.
 Keen's pale-blue new-content triangle marks unread channel rows. The marker
 clears after those rows are visible in the focused composer. The passive HUD
@@ -39,10 +42,11 @@ selected tab.
 From gameplay, **Shift+Enter** still opens the stock HUD chat by default,
 including Keen's chat commands.
 
-Players appear beside the gray divider, up to seven: first the senders of
-unread whispers, then everyone a Nearby message would reach. Each tile uses
-the player's avatar or initials. Select one to read and reply. A thick bar
-under a tile marks unread whispers. It goes away once all pending messages
+Players appear beside the gray divider, up to seven: the senders of unread
+whispers and everyone a Nearby message would reach. Tiles keep the order they
+appeared in, so a new whisper never moves them. Each tile uses the player's
+avatar or initials. Select one to read and reply. A cyan border around a
+tile marks unread whispers. It goes away once all pending messages
 from that sender have been displayed in a focused transcript, and a sender
 who is out of Nearby range then leaves the strip. A fresh whisper can bring
 them back. **Tab** and **Shift+Tab** step through the channel tabs and the
@@ -60,16 +64,23 @@ waits for you to select a channel or pending whisper. Incoming chat leaves an
 open composer on its current recipient and preserves drafts per conversation.
 With the option off, **Chat Screen** starts on Global in a fresh session and
 reopens the last Side Chat conversation during that session.
+While whispers are unread, **Chat Screen** opens on the sender of the latest
+one instead, with either setting.
 
 Open **Terminal → Comms** for complete conversations and unread senders beyond
 the quick slots.
 
 ### Nearby delivery
 
-Nearby submits one native Private whisper per online player within 1 km of
-your controlled entity, using positions known to your client when you press
-Enter. Player positions may be missing or delayed by replication. Players
-without a usable client position are skipped. If nobody qualifies, the draft
+Quick Chat whispers reach players within 200 m of your controlled entity and
+players in radio contact with your character, through antennas and relays.
+Nearby submits one native Private whisper to each of them when you press
+Enter, and the player tiles list the same people. A direct whisper to someone
+outside that reach is refused in Quick Chat; reply from **Terminal → Comms**,
+where anyone online can be whispered, as in the stock game. Reach is judged
+from what your client knows. Player positions may be missing or delayed by
+replication, and a player without a usable position counts only through
+radio contact. If nobody qualifies, the draft
 stays in the composer with an explanation.
 
 Recipients see an ordinary whisper from you in stock chat, and replies come

@@ -26,6 +26,19 @@ internal sealed class SideChatSession
     internal (SideChatAudience Audience, long Target) PublicSelection { get; private set; } =
         (SideChatAudience.Global, 0);
 
+    // The player tiles keep the order they first appeared in, so a new
+    // whisper never moves a tile under the pointer.
+    private readonly List<long> strip = new();
+
+    internal IReadOnlyList<long> Strip(ICollection<long> present)
+    {
+        strip.RemoveAll(peer => !present.Contains(peer));
+        foreach (var peer in present)
+            if (!strip.Contains(peer))
+                strip.Add(peer);
+        return strip;
+    }
+
     internal void Select(SideChatAudience audience, long target)
     {
         Selection = (audience, target);
