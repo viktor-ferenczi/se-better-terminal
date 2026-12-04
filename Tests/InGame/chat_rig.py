@@ -44,11 +44,14 @@ SLOT = int(os.environ["RIG_SLOT"])
 DS64 = Path(
     os.environ.get(
         "RIG_DS64",
-        HOME / ".steam/steam/steamapps/common/SpaceEngineersDedicatedServer/DedicatedServer64",
+        HOME
+        / ".steam/steam/steamapps/common/SpaceEngineersDedicatedServer/DedicatedServer64",
     )
 )
 BIN64 = Path(
-    os.environ.get("RIG_BIN64", HOME / ".steam/steam/steamapps/common/SpaceEngineers/Bin64")
+    os.environ.get(
+        "RIG_BIN64", HOME / ".steam/steam/steamapps/common/SpaceEngineers/Bin64"
+    )
 )
 MAGNETAR = Path(os.environ.get("RIG_MAGNETAR", HOME / ".config/Magnetar"))
 PULSAR_TEMPLATE = Path(os.environ.get("RIG_PULSAR", HOME / ".config/Pulsar"))
@@ -107,13 +110,23 @@ def prepare_world() -> None:
     for name in ("Sandbox.sbc", "Sandbox_config.sbc"):
         path = WORLD / name
         sub(path, r"<OnlineMode>\w+</OnlineMode>", "<OnlineMode>PUBLIC</OnlineMode>")
-        sub(path, r"<SessionName>.*?</SessionName>", f"<SessionName>{WORLD_NAME}</SessionName>")
+        sub(
+            path,
+            r"<SessionName>.*?</SessionName>",
+            f"<SessionName>{WORLD_NAME}</SessionName>",
+        )
+        # Trash removal takes the offline player's character, which the client joins into
+        sub(path, r"<TrashRemovalEnabled>\w+", "<TrashRemovalEnabled>false", 0)
     sub(
         WORLD / "Sandbox.sbc",
         r"<ClientId>0</ClientId>\s*<SerialId>0</SerialId>\s*<HashedId>\d+</HashedId>",
         f"<ClientId>{CLIENT_ID}</ClientId><SerialId>0</SerialId>",
     )
-    sub(WORLD / "Sandbox.sbc", r"<Connected>true</Connected>", "<Connected>false</Connected>")
+    sub(
+        WORLD / "Sandbox.sbc",
+        r"<Connected>true</Connected>",
+        "<Connected>false</Connected>",
+    )
 
 
 def register_source(sources: Path, name: str, folder: Path, file: str) -> None:
@@ -122,16 +135,28 @@ def register_source(sources: Path, name: str, folder: Path, file: str) -> None:
     if local is None:
         local = ET.SubElement(tree.getroot(), "LocalPluginSources")
     for plugin in local.findall("LocalPlugin"):
-        if plugin.findtext("Name") in (name, "linux-compat", "dotnet-compat", "bugfixes"):
+        if plugin.findtext("Name") in (
+            name,
+            "linux-compat",
+            "dotnet-compat",
+            "bugfixes",
+        ):
             local.remove(plugin)
     plugin = ET.SubElement(local, "LocalPlugin")
-    for tag, value in (("Name", name), ("Folder", str(folder)), ("File", file), ("Enabled", "true")):
+    for tag, value in (
+        ("Name", name),
+        ("Folder", str(folder)),
+        ("File", file),
+        ("Enabled", "true"),
+    ):
         ET.SubElement(plugin, tag).text = value
     tree.write(sources, encoding="utf-8", xml_declaration=True)
 
 
 def profile(github_ids, dev_ids) -> str:
-    github = "".join(f"<GitHubPluginConfig><Id>{i}</Id></GitHubPluginConfig>" for i in github_ids)
+    github = "".join(
+        f"<GitHubPluginConfig><Id>{i}</Id></GitHubPluginConfig>" for i in github_ids
+    )
     dev = "".join(
         f"<LocalFolderConfig><Id>{i}</Id><DebugBuild>false</DebugBuild></LocalFolderConfig>"
         for i in dev_ids
@@ -150,9 +175,16 @@ def prepare_server() -> None:
     if not (DS_CONFIG / "Sources").exists():
         DS_CONFIG.mkdir(parents=True, exist_ok=True)
         shutil.copytree(MAGNETAR / "Magnetar" / "Sources", DS_CONFIG / "Sources")
-    register_source(DS_CONFIG / "Sources" / "sources.xml", "direct-transport", SRC / "dt", "DirectTransportServer.xml")
+    register_source(
+        DS_CONFIG / "Sources" / "sources.xml",
+        "direct-transport",
+        SRC / "dt",
+        "DirectTransportServer.xml",
+    )
     (DS_CONFIG / "Profiles").mkdir(exist_ok=True)
-    (DS_CONFIG / "Profiles" / "Current.xml").write_text(profile([], ["direct-transport"]), encoding="utf-8")
+    (DS_CONFIG / "Profiles" / "Current.xml").write_text(
+        profile([], ["direct-transport"]), encoding="utf-8"
+    )
 
     text = DS_CFG.read_text(encoding="utf-8-sig")
     for tag, value in {
@@ -195,8 +227,17 @@ def start_server(timeout: float = 300) -> None:
     process = subprocess.Popen(
         [
             str(MAGNETAR / "MagnetarInterim.bin"),
-            "-multiInstance", "-stableLogs", "-noimplicitmod", "-consent", "deny",
-            "-config", str(DS_CONFIG), "-ds64", str(DS64), "-path", str(DS_DATA),
+            "-multiInstance",
+            "-stableLogs",
+            "-noimplicitmod",
+            "-consent",
+            "deny",
+            "-config",
+            str(DS_CONFIG),
+            "-ds64",
+            str(DS64),
+            "-path",
+            str(DS_DATA),
         ],
         cwd=MAGNETAR,
         env={**os.environ, "SE_DIRECT_TRANSPORT": "1"},
@@ -232,7 +273,11 @@ def stop(pid_file: Path, marker: Path, timeout: float = 60) -> None:
 def prepare_client(mode: str) -> None:
     if not LAUNCHER.exists():
         shutil.rmtree(PULSAR, ignore_errors=True)
-        subprocess.run([str(NEW_INSTANCE), str(PULSAR), str(PULSAR_TEMPLATE)], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(
+            [str(NEW_INSTANCE), str(PULSAR), str(PULSAR_TEMPLATE)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
         shutil.copy2(PULSAR / "Interim.bin", LAUNCHER)
         for name in ("config.xml", "Sources", "Profiles", "GitHub"):
             source = PULSAR_TEMPLATE / "Interim" / name
@@ -244,16 +289,27 @@ def prepare_client(mode: str) -> None:
         (PULSAR / "Legacy").symlink_to("Interim")
     data = PULSAR / "Interim"
     sources = data / "Sources" / "sources.xml"
+    # Fetch the hub again: an old snapshot pins a LinuxCompat for an older game
+    sub(
+        sources,
+        r"<MaxSourceAge>\d+</MaxSourceAge>",
+        "<MaxSourceAge>0</MaxSourceAge>",
+        0,
+    )
     register_source(sources, "remote", SRC / "remote", "Remote.xml")
-    register_source(sources, "direct-transport", SRC / "dt", "DirectTransportClient.xml")
+    register_source(
+        sources, "direct-transport", SRC / "dt", "DirectTransportClient.xml"
+    )
     register_source(sources, "chat-probe", PROBE_SRC, "ChatProbe.xml")
     dev = ["remote", "direct-transport", PROBE_ID]
     if mode == "bt":
         register_source(sources, "better-terminal", BT, "BetterTerminal.xml")
-        dev.append(re.search(r"<Id>(.*?)</Id>", (BT / "BetterTerminal.xml").read_text()).group(1))
-    (data / "Profiles" / "Current.xml").write_text(
-        profile([], dev), encoding="utf-8"
-    )
+        dev.append(
+            re.search(r"<Id>(.*?)</Id>", (BT / "BetterTerminal.xml").read_text()).group(
+                1
+            )
+        )
+    (data / "Profiles" / "Current.xml").write_text(profile([], dev), encoding="utf-8")
 
     shutil.rmtree(APPDATA, ignore_errors=True)
     APPDATA.mkdir(parents=True)
@@ -269,8 +325,32 @@ def prepare_client(mode: str) -> None:
         encoding="utf-8",
     )
     shutil.copy(GAME_CFG, APPDATA / "SpaceEngineers.cfg")
+    set_client_cfg(APPDATA / "SpaceEngineers.cfg")
     shutil.rmtree(PROBE, ignore_errors=True)
     PROBE.mkdir(parents=True)
+
+
+# Skips the screens of a game's first run (MySandboxGame.ShowIntroMessages), which a host where
+# nobody started the game by hand shows over the respawn screen. As se1/cluster's clients.py.
+CLIENT_CFG = {
+    "FirstTimeRun": "False",
+    "WelcomeScreenCurrentStatus": "1",
+    "GDPRConsent": "False",
+    "GDPRConsentSentUpdated": "True",
+    "GoodBotHints": "False",
+}
+
+
+def set_client_cfg(cfg: Path) -> None:
+    text = cfg.read_text(encoding="utf-8-sig")
+    for key, value in CLIENT_CFG.items():
+        pattern = rf"(<Key>{key}</Key>\s*<Value>\s*<Value[^>]*>)[^<]*(</Value>)"
+        if re.search(pattern, text):
+            text = re.sub(pattern, lambda m: m.group(1) + value + m.group(2), text)
+        else:
+            item = f'<item><Key>{key}</Key><Value><Value xsi:type="xsd:string">{value}</Value></Value></item>\n'
+            text = text.replace("</dictionary>", item + "</dictionary>", 1)
+    cfg.write_text(text, encoding="utf-8")
 
 
 def start_client() -> RemoteAPI:
@@ -278,10 +358,30 @@ def start_client() -> RemoteAPI:
     process = subprocess.Popen(
         [
             str(LAUNCHER),
-            "-multiInstance", "-lazySteam", "--no-steam", "-noprompt", "-noupdate", "-nosplash",
-            "-stablelogs", "-sources", "-appdata", str(APPDATA), "-bin64", str(BIN64),
-            "--headless", "--no-audio", "--quality", "minimal", "--resolution", "1280x720",
-            "--connect", f"127.0.0.1:{SERVER_PORT}", "--client-id", str(CLIENT_ID), "--client-name", CLIENT_NAME,
+            "-multiInstance",
+            "-lazySteam",
+            "--no-steam",
+            "-noprompt",
+            "-noupdate",
+            "-nosplash",
+            "-stablelogs",
+            "-sources",
+            "-appdata",
+            str(APPDATA),
+            "-bin64",
+            str(BIN64),
+            "--headless",
+            "--no-audio",
+            "--quality",
+            "minimal",
+            "--resolution",
+            "1280x720",
+            "--connect",
+            f"127.0.0.1:{SERVER_PORT}",
+            "--client-id",
+            str(CLIENT_ID),
+            "--client-name",
+            CLIENT_NAME,
         ],
         cwd=PULSAR,
         env={**os.environ, "CHATPROBE_DIR": str(PROBE)},
@@ -291,19 +391,43 @@ def start_client() -> RemoteAPI:
         start_new_session=True,
     )
     (APPDATA / "game.pid").write_text(str(process.pid))
-    api = RemoteAPI(f"http://127.0.0.1:{REMOTE_PORT}", username="admin", password="SpaceEngineers")
+    api = RemoteAPI(
+        f"http://127.0.0.1:{REMOTE_PORT}", username="admin", password="SpaceEngineers"
+    )
     api.wait_for_api(max_wait=300)
     deadline = time.monotonic() + 420
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError("The client exited, see c0-data/launch.log")
         try:
-            if api.get_state().get("ready") and api.get_character().get("state") not in (None, "dead"):
-                return api
+            respawn(api)
         except Exception:  # noqa: BLE001 -- not in the world yet
+            pass
+        try:
+            # Answers 503 while there is no character
+            if api.get_state().get("ready") and api.get_character().get(
+                "state"
+            ) not in (None, "dead"):
+                return api
+        except Exception:  # noqa: BLE001
             pass
         time.sleep(2)
     raise TimeoutError("The client has no character in the world")
+
+
+def respawn(api: RemoteAPI) -> None:
+    """The joining client gets the respawn screen, not the save's character. Click
+    Respawn once the screen has a selected row, as se1/cluster's bench.py does."""
+    medicals = [s for s in api.list_screens() if s.get("type") == "MyGuiScreenMedicals"]
+    if not medicals:
+        return
+    state = api.get_respawn_state()
+    if (
+        state.get("identityPresent")
+        and state.get("haveSelection")
+        and state.get("respawnButtonEnabled")
+    ):
+        api.control_click(text="Respawn", screen=medicals[0]["index"])
 
 
 # --- the test ------------------------------------------------------------------
@@ -380,7 +504,11 @@ def run_checks(chat: Chat) -> None:
         if index:
             chat.tab(1)
         rows = chat.rows()
-        check(f"HUD-only mod message in {tab}", HUD_MESSAGE in rows, f"{len(rows)} rows, last: {rows[-3:]}")
+        check(
+            f"HUD-only mod message in {tab}",
+            HUD_MESSAGE in rows,
+            f"{len(rows)} rows, last: {rows[-3:]}",
+        )
     if chat.bt:
         chat.tab(1)  # back to Global
 
@@ -389,21 +517,25 @@ def run_checks(chat: Chat) -> None:
     check("mods see the chat input open", value == "True", f"ChatEntryVisible={value}")
     chat.close()
     value = probe("chatentry")
-    check("mods see the chat input closed", value == "False", f"ChatEntryVisible={value}")
+    check(
+        "mods see the chat input closed", value == "False", f"ChatEntryVisible={value}"
+    )
 
     # DIS-0131
+    chat.open()
     chat.send("hello one")
     chat.open()
     chat.send("hello two")
     chat.open()
     recalled = []
-    for key in ("Up", "Up", "Up", "Down", "Down"):
+    # The stock chat walks into empty history slots past the oldest, so stay above it
+    for key in ("Up", "Up", "Down", "Down"):
         chat.api.key(key)
         time.sleep(0.4)
         recalled.append(probe("draft"))
     check(
         "Up and Down recall sent messages",
-        recalled == ["hello two", "hello one", "hello one", "hello two", ""],
+        recalled == ["hello two", "hello one", "hello two", ""],
         str(recalled),
     )
     chat.close()
@@ -424,24 +556,40 @@ def run_checks(chat: Chat) -> None:
     tail = rows[rows.index("!save") :] if "!save" in rows else rows[-4:]
     check(
         "command replies right below the command",
-        tail[:3] == ["!save", "Saving world…", "World saved."] if chat.bt else "World saved." in rows,
+        (
+            tail[:3] == ["!save", "Saving world…", "World saved."]
+            if chat.bt
+            else "World saved." in rows
+        ),
         str(tail[:4]),
     )
     if chat.bt:
         chat.tab(-1)  # Global
         rows = chat.rows()
-        check("the replies are not in Global", "World saved." not in rows, f"last: {rows[-3:]}")
+        check(
+            "the replies are not in Global",
+            "World saved." not in rows,
+            f"last: {rows[-3:]}",
+        )
     chat.close()
 
     # DIS-0130
     started = time.monotonic()
     chat.shot("3-closed")
     value = wait_probe("fade", lambda v: v in ("0", "0.0"), timeout=15)
-    check("the HUD transcript fades out", value in ("0", "0.0"), f"alpha {value} after {time.monotonic() - started:.1f} s")
+    check(
+        "the HUD transcript fades out",
+        value in ("0", "0.0"),
+        f"alpha {value} after {time.monotonic() - started:.1f} s",
+    )
     chat.shot("4-faded")
     probe(f"show GV Sorter|{HUD_MESSAGE} again")
     value = wait_probe("fade", lambda v: v in ("1", "1.0"), timeout=5)
-    check("a new message shows the transcript again", value in ("1", "1.0"), f"alpha {value}")
+    check(
+        "a new message shows the transcript again",
+        value in ("1", "1.0"),
+        f"alpha {value}",
+    )
     chat.shot("5-new-message")
 
 
@@ -460,7 +608,9 @@ def main() -> int:
         start_server()
         print(f"server ready after {time.monotonic() - started:.0f} s", flush=True)
         api = start_client()
-        print(f"client in the world after {time.monotonic() - started:.0f} s", flush=True)
+        print(
+            f"client in the world after {time.monotonic() - started:.0f} s", flush=True
+        )
         run_checks(Chat(api, args.mode, args.evidence))
     except Exception as error:  # noqa: BLE001
         check("rig", False, f"{type(error).__name__}: {error}")
@@ -468,7 +618,10 @@ def main() -> int:
         stop(APPDATA / "game.pid", APPDATA, timeout=30)
         stop(DS / "server.pid", DS_CONFIG)
     passed = sum(ok for _, ok, _ in results)
-    print(f"RESULT {'PASS' if passed == len(results) else 'FAIL'} {passed}/{len(results)} checks", flush=True)
+    print(
+        f"RESULT {'PASS' if passed == len(results) else 'FAIL'} {passed}/{len(results)} checks",
+        flush=True,
+    )
     return 0 if passed == len(results) else 1
 
 

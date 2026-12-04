@@ -125,7 +125,7 @@ public class Probe : IPlugin
         var type = BetterTerminal("ClientPlugin.Comms.SideChatScreen");
         return type == null
             ? null
-            : MyScreenManager.Screens.FirstOrDefault(screen => type.IsInstanceOfType(screen));
+            : MyScreenManager.Screens.LastOrDefault(screen => type.IsInstanceOfType(screen));
     }
 
     private static IEnumerable<string> Transcript()
@@ -174,16 +174,27 @@ public class Probe : IPlugin
         return fade == null ? "(Side Chat does not fade)" : fade.GetValue(passive).ToString();
     }
 
-    private static IEnumerable<MyGuiControlBase> Descendants(object root)
+    // A control can be reachable through more than one member: each one once, in order.
+    private static List<MyGuiControlBase> Descendants(object root)
     {
-        if (root == null)
-            yield break;
-        foreach (var child in Children(root))
-        {
-            yield return child;
-            foreach (var nested in Descendants(child))
-                yield return nested;
-        }
+        var ordered = new List<MyGuiControlBase>();
+        if (root != null)
+            Collect(root, new HashSet<MyGuiControlBase>(), ordered);
+        return ordered;
+    }
+
+    private static void Collect(
+        object parent,
+        HashSet<MyGuiControlBase> seen,
+        List<MyGuiControlBase> ordered
+    )
+    {
+        foreach (var child in Children(parent).ToList())
+            if (seen.Add(child))
+            {
+                ordered.Add(child);
+                Collect(child, seen, ordered);
+            }
     }
 
     private static IEnumerable<MyGuiControlBase> Children(object parent)
@@ -193,7 +204,10 @@ public class Probe : IPlugin
                 foreach (var item in items)
                     if (item is MyGuiControlBase control)
                         yield return control;
-        if (parent.GetType().GetProperty("ScrolledControl", All)?.GetValue(parent) is MyGuiControlBase scrolled)
+        if (
+            parent.GetType().GetProperty("ScrolledControl", All)?.GetValue(parent)
+            is MyGuiControlBase scrolled
+        )
             yield return scrolled;
     }
 }
