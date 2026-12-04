@@ -229,6 +229,18 @@ internal static partial class CommsFeature
             )
                 return false;
 
+            // Ctrl with the chat key goes straight to the full Comms screen.
+            if (MyInput.Static.IsAnyCtrlKeyPressed())
+            {
+                var (audience, target) = State.SideChat.Selection;
+                OpenTerminalComms(
+                    MySession.Static.LocalCharacter,
+                    SideChatScreen.GameChannel(audience),
+                    target
+                );
+                return false;
+            }
+
             OpenSideChat();
             return false;
         }

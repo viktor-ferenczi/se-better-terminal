@@ -17,16 +17,17 @@ namespace ClientPlugin.Comms;
 
 internal sealed class SideChatScreen : MyGuiScreenBase
 {
-    private const float Width = 416;
-    private const float Height = 264;
+    // The transcript covers the stock HUD chat (MyGuiScreenHudSpace's chat control).
+    private const float Width = 0.339f / X;
+    private const float HistoryHeight = 0.28f / Y;
     private const float Margin = 8;
     private const float ContentWidth = Width - 2 * Margin;
-    private const float HistoryTop = 44;
-    private const float HistoryHeight = 128;
     private const float HistoryWidth = ContentWidth - 14;
-    private const float ComposeTop = 214;
+    private const float ButtonTop = HistoryHeight + 4;
+    private const float ComposeTop = ButtonTop + ButtonSize + 8;
     private const float ComposeInset = 8;
     private const float ComposeHeight = 0.032f; // MyGuiScreenChat's textbox height.
+    private const float Height = ComposeTop + ComposeInset + ComposeHeight / Y;
     private const int BackdropAlpha = 26; // 10% of the 8-bit alpha range.
     private const float ButtonSize = 32;
     private const float ButtonStep = 36;
@@ -36,6 +37,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private const string BlankTexture = @"Textures\GUI\Blank.dds";
     private const float DividerX = Margin + 3 * ButtonStep + 2;
+    private const float DirectX = DividerX + 9;
+    private const float StatusX = DirectX + QuickSlots * ButtonStep + 4;
+    private const float StatusWidth = Width - Margin - StatusX;
     private static readonly MyGuiControlButton.StyleDefinition SendStyle = new()
     {
         NormalTexture = FitButtonTexture(MyGuiConstants.TEXTURE_BUTTON_SQUARE_SMALL_NORMAL),
@@ -100,7 +104,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 panel,
                 "BetterSideChat" + audience,
                 Margin + index * ButtonStep,
-                3,
+                ButtonTop,
                 () => pending = () => SelectChannel(audience)
             );
             channelButtons[index].Icon = ChatArt.NativeIcon(
@@ -122,16 +126,16 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 IsActiveControl = false,
             },
             DividerX,
-            8
+            ButtonTop + 5
         );
-        direct = panel.Block(DividerX + 9, 3, QuickSlots * ButtonStep, ButtonSize);
-        history = panel.Block(Margin, HistoryTop, ContentWidth, HistoryHeight);
+        direct = panel.Block(DirectX, ButtonTop, QuickSlots * ButtonStep, ButtonSize);
+        history = panel.Block(0, 0, Width, HistoryHeight);
         history.Name = "BetterSideChatTranscript";
 
         if (!composing)
             return;
 
-        recipient = panel.Label("", Margin, 194, ContentWidth, 0.65f, "White");
+        recipient = panel.Label("", StatusX, ButtonTop, StatusWidth, 0.65f, "White");
         recipient.Name = "BetterSideChatRecipient";
         // Convert the vertical layout units to the same physical size horizontally.
         var guiPixels = MyGuiManager.GetScreenSizeFromNormalizedSize(Vector2.One);
@@ -176,7 +180,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         shortcuts.AddToolTip("Previous Channel Tab: Ctrl+PageUp");
         shortcuts.AddToolTip("Next Channel Tab: Ctrl+PageDown");
         send.SetToolTip(shortcuts);
-        feedback = panel.Label("", Margin, 174, ContentWidth, 0.62f);
+        feedback = panel.Label("", StatusX, ButtonTop + 16, StatusWidth, 0.62f);
         feedback.Name = "BetterSideChatFeedback";
 
         Refresh();
@@ -185,11 +189,12 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private static Vector2 GetPanelPosition()
     {
-        var area = MyGuiManager.GetSafeFullscreenRectangle();
-        var left = MyGuiManager
-            .GetNormalizedCoordinateFromScreenCoordinate(new Vector2(area.Left, area.Top))
-            .X;
-        return new Vector2(left + 0.027f + Units(Width, 0).X / 2, 0.52f);
+        // The bottom left corner of the stock HUD chat, as MyGuiScreenHudSpace.Draw places it.
+        var hud = new Vector2(0.014f, 0.81f);
+        var corner =
+            MyGuiScreenHudBase.ConvertHudToNormalizedGuiPosition(ref hud)
+            + new Vector2(0.002f, -0.07f);
+        return corner + Units(Width / 2, Height / 2 - HistoryHeight);
     }
 
     public override string GetFriendlyName() => "Better Side Chat";
@@ -329,7 +334,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var height =
             draft?.Visible == true
                 ? (ComposeTop + ComposeInset) * Y + ComposeHeight
-                : (HistoryTop + HistoryHeight + 5) * Y;
+                : (ButtonTop + ButtonSize + 4) * Y;
         MyGuiManager.DrawSpriteBatch(
             BlankTexture,
             GetPositionAbsoluteTopLeft(),
@@ -542,8 +547,13 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             rows.Add((body, entry.Timestamp.ToLocalTime().ToString("HH:mm")));
         }
         var rowsHeight = rows.Sum(row => row.Body.Size.Y / Y);
-        var content = new CommsSurface(HistoryWidth, Math.Max(HistoryHeight, 10 + rowsHeight));
-        var y = content.Size.Y / Y - rowsHeight - 5;
+        // The stock chat keeps its last line this far above the bottom edge.
+        const float bottomInset = 17;
+        var content = new CommsSurface(
+            HistoryWidth,
+            Math.Max(HistoryHeight, 5 + rowsHeight + bottomInset)
+        );
+        var y = content.Size.Y / Y - rowsHeight - bottomInset;
         rowBounds.Clear();
         foreach (var (body, time) in rows)
         {
@@ -560,10 +570,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             y += body.Size.Y / Y;
         }
         if (composing && rows.Count == 0)
-            content.Label(EmptyText(), 10, HistoryHeight - 25, HistoryWidth - 20, 0.63f);
+            content.Label(EmptyText(), 0, HistoryHeight - 37, HistoryWidth - 20, 0.63f);
 
         history.Controls.Clear();
-        scroll = history.Scroll(content, 4, 0, ContentWidth - 8, HistoryHeight);
+        scroll = history.Scroll(content, 0, 0, Width - 8, HistoryHeight);
         if (wasAtEnd || stayAtEnd)
             scroll.SetVerticalScrollbarValue(float.MaxValue);
         else
@@ -577,7 +587,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             _ => "No recent messages.",
         };
 
-    private static ChatChannel? GameChannel(SideChatAudience audience) =>
+    internal static ChatChannel? GameChannel(SideChatAudience audience) =>
         audience switch
         {
             SideChatAudience.Faction => ChatChannel.Faction,
