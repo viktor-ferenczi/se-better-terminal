@@ -19,16 +19,17 @@ your existing chat settings and history.
 
 Side Chat stays on the gameplay HUD and shows the most recently selected public
 channel. Outside compose mode the buttons show only while a whisper
-is unread. Its transcript covers the stock HUD chat at the same size, with the
+or a tab other than the selected one has unread messages. Its transcript covers the stock HUD chat at the same size, with the
 channel buttons in a row above it. Use the game's **Chat Screen** binding to
 enter compose mode. Hold **Ctrl** with that binding to open
 **Terminal → Comms** directly on the current conversation. With
 **Better Quick Chat** off and **Better Comms** on, Ctrl with that binding
 still opens **Terminal → Comms**, and the binding alone opens the stock chat.
 Hover over **Global**, **Faction** and **Nearby** for their names and status.
-Keen's pale-blue new-content triangle marks unread channel rows. The marker
-clears after those rows are visible in the focused composer. The passive HUD
-leaves them unread.
+A cyan border marks a channel tab with unread messages, unless it is the
+selected tab, whose messages are already on screen. The border clears after
+those rows are visible in the focused composer. The passive HUD leaves them
+unread.
 Press **Enter** or click the paper plane to send. In the Side Chat composer,
 **Shift+Enter** inserts a line break and **Ctrl+Enter** opens **Terminal → Comms**.
 **Ctrl+PageUp** and **Ctrl+PageDown** cycle the channel tabs only and wrap at the

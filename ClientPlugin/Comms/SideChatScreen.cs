@@ -288,7 +288,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             activateOnMouseRelease: true
         )
     {
-        internal bool HasUnread { get; set; }
         internal bool HasUnreadBorder { get; set; }
 
         protected override void DrawBackground(float transitionAlpha)
@@ -298,7 +297,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     * HudOpacity
                     * (prominent || Checked || HasHighlight || HasFocus ? 0.85f : 0.38f)
             );
-            if (!Checked && !HasUnreadBorder && !HasUnread)
+            if (!Checked && !HasUnreadBorder)
                 return;
 
             // Match the native button's pixel origin while its internal padding is applied.
@@ -323,7 +322,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     waitTillLoaded: true
                 );
 
-            // Yellow frames the selected tab, cyan a player with unread whispers.
+            // Yellow frames the selected tab, cyan a tab or player with unread messages.
             if (Checked || HasUnreadBorder)
             {
                 var color = Checked ? SelectedColor : UnreadColor;
@@ -333,17 +332,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 Fill(0, line, line, pixels.Y - 2 * line, color);
                 Fill(pixels.X - line, line, line, pixels.Y - 2 * line, color);
             }
-            if (!HasUnread)
-                return;
-
-            var leg = Pixels(8);
-            MyGuiManager.DrawSpriteBatch(
-                MyGuiConstants.LISTBOX_ITEM_NEW_CONTENT_HIGHLIGHT_TEXTURE,
-                new Rectangle(topLeft.X + pixels.X - leg, topLeft.Y, leg, leg),
-                new Color(1f, 1f, 1f, transitionAlpha),
-                ignoreBounds: false,
-                waitTillLoaded: true
-            );
         }
     }
 
@@ -388,11 +376,12 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     {
         m_position = GetPanelPosition();
         Refresh();
-        // Outside compose mode the strip shows only while a whisper is unread.
+        // Outside compose mode the strip shows only while a whisper or another tab is unread.
         // Draw the transcript alone otherwise: a visibility change on the
         // strip would not reach a panel that is drawn without being updated.
         // Like the stock HUD chat, the closed panel has no backdrop.
-        var strip = quick.Any(slot => slot.Unread);
+        var strip =
+            quick.Any(slot => slot.Unread) || channelButtons.Any(tab => tab.HasUnreadBorder);
         if (strip)
             panel.Draw(1f, 1f);
         else
@@ -446,15 +435,18 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private void UpdateUnread()
     {
         var unread = state.UnreadConversations();
+        // The selected tab shows its own messages, so only the others are marked.
         for (var index = 0; index < Channels.Length; index++)
-            channelButtons[index].HasUnread = Channels[index] switch
-            {
-                SideChatAudience.Global => unread.Contains((ChatChannel.Global, 0)),
-                SideChatAudience.Faction => unread.Contains(
-                    (ChatChannel.Faction, state.Faction?.FactionId ?? 0)
-                ),
-                _ => state.HasUnreadNearby,
-            };
+            channelButtons[index].HasUnreadBorder =
+                Channels[index] != Selection.Audience
+                && Channels[index] switch
+                {
+                    SideChatAudience.Global => unread.Contains((ChatChannel.Global, 0)),
+                    SideChatAudience.Faction => unread.Contains(
+                        (ChatChannel.Faction, state.Faction?.FactionId ?? 0)
+                    ),
+                    _ => state.HasUnreadNearby,
+                };
         UpdateQuickPeers(
             unread
                 .Where(key => key.Channel == ChatChannel.Private)
