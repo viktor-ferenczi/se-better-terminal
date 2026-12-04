@@ -35,13 +35,26 @@ Press **Enter** or click the paper plane to send. In the Side Chat composer,
 **Ctrl+PageUp** and **Ctrl+PageDown** cycle the channel tabs only and wrap at the
 ends. From a Direct conversation, cycling starts from the last public tab.
 The editor shows the line at the caret and keeps the full draft with its
-conversation. Up and Down move between draft lines. Escape returns
+conversation. Up and Down recall the last 20 messages and commands sent from
+Side Chat, as in the stock chat. In a draft of several lines they move between
+its lines first. Escape returns
 input to gameplay and hides the editor and Send button. So does a successful
 send to Global, Faction or Nearby. After a whisper to one player the composer
 stays open on that conversation until Escape. A yellow border marks the
 selected tab.
 From gameplay, **Shift+Enter** still opens the stock HUD chat by default,
 including Keen's chat commands.
+Mods see the open composer as the chat input, like the stock chat: Text HUD
+API's mod menu opens with **F2**, and mod key bindings stay quiet while you type.
+
+Side Chat shows everything the stock HUD chat would: messages from the server,
+mods, scripts and the game itself appear in every tab, and they never count as
+unread. A reply to a command you sent (one that starts with `!` or `/`) shows
+right below the command, in the conversation you sent it to, instead. Servers
+do not mark their replies, so Side Chat takes any such message that arrives
+within 10 seconds of your latest command as its reply. The same replies appear
+below the command in **Terminal → Comms**, where the other server messages stay
+in Global.
 
 Players appear beside the gray divider, up to seven: the senders of unread
 whispers and everyone a Nearby message would reach. Tiles keep the order they
@@ -137,4 +150,6 @@ textbox textures.
 Keen's stock transcript has no backdrop and uses shadowed text. Its fade
 starts after ten seconds without an update. Keeping stock compose open refreshes
 that timer, and its textbox draws the native texture at the screen's
-transition alpha. Side Chat leaves the passive transcript visible.
+transition alpha. The passive Side Chat transcript fades the same way, after the
+same time without a message or use of the composer. The buttons that mark
+unread messages stay.

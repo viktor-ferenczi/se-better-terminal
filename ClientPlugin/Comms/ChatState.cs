@@ -90,6 +90,18 @@ public sealed class ChatEntry
     public string Author { get; set; }
     public DateTime Timestamp { get; set; }
     internal bool IsNearby { get; init; }
+
+    // Shown on the HUD only, by a mod, a script or the game: not in the chat history.
+    internal bool IsHud { get; init; }
+
+    // A command as sent by the local player, kept until the server sends it back.
+    internal bool IsLocal { get; init; }
+
+    // Not written by a player: server, mod, script and game messages.
+    internal bool IsSystem =>
+        IsHud
+        || Channel == ChatChannel.GlobalScripted
+        || Channel == ChatChannel.BroadcastController;
 }
 
 internal sealed class ChatPlayer
@@ -263,7 +275,8 @@ internal sealed partial class ChatState
         string draft,
         out string error,
         bool chatCommands = true,
-        bool protectGlobalGps = true
+        bool protectGlobalGps = true,
+        bool noteCommand = true
     )
     {
         error = null;
@@ -290,6 +303,8 @@ internal sealed partial class ChatState
             return false;
         }
 
+        if (noteCommand)
+            NoteCommand(channel, target, draft);
         var player = session.LocalHumanPlayer;
         var chat = session.ChatSystem;
         if (chatCommands && chat.CommandSystem.CanHandle(draft))
@@ -357,6 +372,7 @@ internal sealed partial class ChatState
             lastViewed.Clear();
             SideChat = new SideChatSession();
             nearby.Clear();
+            ResetReplies();
             ResetHudReads();
             native.Clear();
             nativeSeeded = false;
@@ -374,6 +390,7 @@ internal sealed partial class ChatState
         }
         if (history != null && account != 0 && (forceHistory || DateTime.UtcNow >= nextCollect))
             CollectNativeHistory();
+        CollectHudMessages();
 
         if (avatars.Update())
             Revision++;
@@ -494,8 +511,20 @@ internal sealed partial class ChatState
                     : timestamp.ToUniversalTime(),
         };
         live.Add(message);
-        if (countUnread && sender != OwnIdentity && ConversationKey(message).HasValue)
+        // System messages show in every Side Chat tab, so they are never unread.
+        if (
+            countUnread
+            && sender != OwnIdentity
+            && !message.IsSystem
+            && ConversationKey(message).HasValue
+        )
             unread.Add(message);
+        if (countUnread)
+        {
+            if (message.IsSystem)
+                replies.TryPair(message);
+            Touch();
+        }
         if (sender == OwnIdentity && sender != 0)
             ConfirmHudReply(message);
         Revision++;
@@ -587,6 +616,7 @@ internal sealed partial class ChatState
                 Timestamp = DateTime.UtcNow,
             }
         );
+        Touch();
         if (nearby.Count > 140)
         {
             unread.Remove(nearby[0]);
@@ -595,21 +625,20 @@ internal sealed partial class ChatState
         Revision++;
     }
 
-    internal IEnumerable<ChatEntry> Conversation(ChatChannel channel, long target)
-    {
-        var own = OwnIdentity;
-        return Entries()
-            .Where(entry =>
-                channel switch
-                {
-                    ChatChannel.Faction => entry.Channel == channel && entry.Target == target,
-                    ChatChannel.Private => entry.Channel == channel && Peer(entry, own) == target,
-                    _ => entry.Channel == ChatChannel.Global
-                        || entry.Channel == ChatChannel.GlobalScripted
-                        || entry.Channel == ChatChannel.BroadcastController,
-                }
-            );
-    }
+    // A Comms conversation. Replies to a command follow the command; other
+    // system messages stay in Global, without the HUD-only ones.
+    internal IEnumerable<ChatEntry> Conversation(ChatChannel channel, long target) =>
+        Thread(channel, target, sideChat: false);
+
+    private bool InConversation(ChatEntry entry, ChatChannel channel, long target) =>
+        channel switch
+        {
+            ChatChannel.Faction => entry.Channel == channel && entry.Target == target,
+            ChatChannel.Private => entry.Channel == channel && Peer(entry, OwnIdentity) == target,
+            _ => entry.Channel == ChatChannel.Global
+                || entry.Channel == ChatChannel.GlobalScripted
+                || entry.Channel == ChatChannel.BroadcastController,
+        };
 
     internal HashSet<(ChatChannel Channel, long Target)> UnreadConversations()
     {
