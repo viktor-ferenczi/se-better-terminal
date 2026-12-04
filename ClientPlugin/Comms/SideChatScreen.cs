@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using Sandbox;
 using Sandbox.Game.Gui;
+using Sandbox.Game.GUI.HudViewers;
 using Sandbox.Game.World;
 using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
@@ -82,6 +83,12 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private bool canSubmit;
     private Action pending;
     private string sendError;
+    private float fade = 1f;
+
+    // The open composer, for mods that ask whether the chat input is open.
+    private static SideChatScreen composer;
+
+    internal static bool ComposerVisible => composer?.draft.Visible == true;
 
     private (SideChatAudience Audience, long Target) Selection =>
         composing ? session.Selection : session.PublicSelection;
@@ -162,6 +169,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         {
             if (changingDraft)
                 return;
+            state.SentInputs.Edited();
             session.SaveDraft(Selection, box.Text.ToString());
             sendError = null;
             UpdateComposer();
@@ -191,6 +199,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
         Refresh();
         FocusedControl = draft.Enabled ? draft : null;
+        composer = this;
+        // Keeps the stock HUD chat's idle time at zero while the input is open.
+        MyHud.Chat.ChatOpened();
     }
 
     private static Vector2 GetPanelPosition()
@@ -214,6 +225,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         }
         if (!base.Update(hasFocus))
             return false;
+        if (composing)
+            state.Touch();
         if (hasFocus)
         {
             var action = pending;
@@ -260,6 +273,15 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     return;
                 }
             }
+            var older = input.IsNewKeyPressed(MyKeys.Up);
+            if (
+                draft.HasFocus
+                && !control
+                && !shift
+                && (older || input.IsNewKeyPressed(MyKeys.Down))
+                && RecallSent(older)
+            )
+                return;
             if (draft.HasFocus && !control && input.IsNewKeyPressed(MyKeys.Enter))
             {
                 if (shift)
@@ -272,6 +294,27 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             }
         }
         base.HandleInput(receivedFocusInThisUpdate);
+    }
+
+    // Up and Down walk the sent messages like in the stock chat. In a message
+    // of several lines they move between its lines first.
+    private bool RecallSent(bool older)
+    {
+        var text = draft.Text.ToString();
+        var caret = Math.Min(draft.Caret, text.Length);
+        if ((older ? text.Substring(0, caret) : text.Substring(caret)).IndexOf('\n') >= 0)
+            return false;
+        var recalled = older ? state.SentInputs.Older(text) : state.SentInputs.Newer();
+        if (recalled == null)
+            return false;
+        changingDraft = true;
+        draft.Text = new StringBuilder(recalled);
+        draft.Caret = recalled.Length;
+        changingDraft = false;
+        session.SaveDraft(Selection, recalled);
+        sendError = null;
+        UpdateComposer();
+        return true;
     }
 
     private static float HudOpacity => MySandboxGame.Config.HUDBkOpacity;
@@ -357,6 +400,16 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         return true;
     }
 
+    protected override void OnClosed()
+    {
+        if (composer == this)
+        {
+            composer = null;
+            MyHud.Chat.ChatClosed();
+        }
+        base.OnClosed();
+    }
+
     private void DrawBackdrop(float alpha)
     {
         var height =
@@ -379,13 +432,17 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         // Outside compose mode the strip shows only while a whisper or another tab is unread.
         // Draw the transcript alone otherwise: a visibility change on the
         // strip would not reach a panel that is drawn without being updated.
-        // Like the stock HUD chat, the closed panel has no backdrop.
+        // Like the stock HUD chat, the closed panel has no backdrop, and
+        // the transcript fades out a while after the last message.
+        fade = HudFade.Next(fade, state.IdleMilliseconds, MyHudControlChat.FADE_OUT_TIME);
         var strip =
             quick.Any(slot => slot.Unread) || channelButtons.Any(tab => tab.HasUnreadBorder);
         if (strip)
-            panel.Draw(1f, 1f);
-        else
-            history.Draw(1f, 1f);
+            foreach (var control in panel.Controls.GetVisibleControls())
+                if (control != history)
+                    control.Draw(1f, 1f);
+        if (fade > 0f)
+            history.Draw(fade, fade);
     }
 
     public override bool Draw()
@@ -585,10 +642,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         if (changedAudience || stateRevision != state.Revision)
         {
             var (audience, target) = selection;
-            var entries =
-                audience == SideChatAudience.Nearby
-                    ? state.Nearby
-                    : state.Conversation(GameChannel(audience).Value, target);
+            var entries = state.SideConversation(GameChannel(audience), target);
             var latest = entries.Reverse().Take(RecentLimit).Reverse().ToArray();
             if (scroll == null || changedAudience || !shown.SequenceEqual(latest))
                 BuildHistory(latest, stayAtEnd: changedAudience);
@@ -777,6 +831,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             : state.SendNearby(text, out sendError);
         if (sent)
         {
+            state.SentInputs.Push(text);
             if (session.Draft(key) == text)
                 session.SaveDraft(key, "");
             // A whisper is a conversation: stay on its tab until Escape.
