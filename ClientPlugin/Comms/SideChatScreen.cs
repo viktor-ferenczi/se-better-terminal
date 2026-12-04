@@ -26,7 +26,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private const float ButtonTop = 3;
     private const float HistoryTop = 44;
     private const float HistoryBottom = HistoryTop + HistoryHeight;
-    private const float ComposeTop = HistoryBottom + 42;
+
+    // The stock chat leaves this strip under its last line. It holds the composer's status line.
+    private const float StatusHeight = 17;
+    private const float ComposeTop = HistoryBottom + 2;
     private const float ComposeInset = 8;
     private const float ComposeHeight = 0.032f; // MyGuiScreenChat's textbox height.
     private const float Height = ComposeTop + ComposeInset + ComposeHeight / Y;
@@ -34,11 +37,15 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private const float ButtonSize = 32;
     private const float ButtonStep = 36;
     private const float AvatarSize = 27;
-    private const int QuickSlots = 2;
+    private const int PeerRefreshFrames = 30;
     private const int RecentLimit = 24;
 
+    private static readonly Color SelectedColor = new(255, 204, 51);
+    private static readonly Color UnreadColor = new(132, 204, 255);
     private const string BlankTexture = @"Textures\GUI\Blank.dds";
     private const float DividerX = Margin + 3 * ButtonStep + 2;
+    private const float DirectX = DividerX + 9;
+    private const int QuickSlots = (int)((Width - Margin - DirectX) / ButtonStep);
     private static readonly MyGuiControlButton.StyleDefinition SendStyle = new()
     {
         NormalTexture = FitButtonTexture(MyGuiConstants.TEXTURE_BUTTON_SQUARE_SMALL_NORMAL),
@@ -66,11 +73,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private readonly CommsDraft draft;
     private MyGuiControlScrollablePanel scroll;
     private ChatEntry[] shown = Array.Empty<ChatEntry>();
-    private (long Peer, string Name, string Texture)[] quick = Array.Empty<(
-        long,
-        string,
-        string
-    )>();
+    private (long Peer, string Name, string Texture, bool Unread, bool Selected)[] quick =
+        Array.Empty<(long, string, string, bool, bool)>();
+    private int peerRefreshAge;
     private (SideChatAudience Audience, long Target) displayed;
     private int stateRevision = -1;
     private bool changingDraft;
@@ -127,14 +132,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             DividerX,
             ButtonTop + 5
         );
-        direct = panel.Block(DividerX + 9, ButtonTop, QuickSlots * ButtonStep, ButtonSize);
+        direct = panel.Block(DirectX, ButtonTop, QuickSlots * ButtonStep, ButtonSize);
         history = panel.Block(0, HistoryTop, Width, HistoryHeight);
         history.Name = "BetterSideChatTranscript";
 
         if (!composing)
             return;
 
-        recipient = panel.Label("", Margin, HistoryBottom + 22, ContentWidth, 0.65f, "White");
+        recipient = panel.Label("", 0, HistoryBottom - StatusHeight, Width, 0.65f, "White");
         recipient.Name = "BetterSideChatRecipient";
         // Convert the vertical layout units to the same physical size horizontally.
         var guiPixels = MyGuiManager.GetScreenSizeFromNormalizedSize(Vector2.One);
@@ -176,10 +181,12 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var shortcuts = new MyToolTips("Send Message: Enter");
         shortcuts.AddToolTip("New Line: Shift+Enter");
         shortcuts.AddToolTip("Open Comms: Ctrl+Enter");
+        shortcuts.AddToolTip("Next Tab: Tab");
+        shortcuts.AddToolTip("Previous Tab: Shift+Tab");
         shortcuts.AddToolTip("Previous Channel Tab: Ctrl+PageUp");
         shortcuts.AddToolTip("Next Channel Tab: Ctrl+PageDown");
         send.SetToolTip(shortcuts);
-        feedback = panel.Label("", Margin, HistoryBottom + 2, ContentWidth, 0.62f);
+        feedback = panel.Label("", 0, HistoryBottom - StatusHeight, Width, 0.62f);
         feedback.Name = "BetterSideChatFeedback";
 
         Refresh();
@@ -224,6 +231,11 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var control = input.IsAnyCtrlKeyPressed();
         if (!receivedFocusInThisUpdate && !draft.IsImeActive && !input.IsAnyAltKeyPressed())
         {
+            if (!control && input.IsNewKeyPressed(MyKeys.Tab))
+            {
+                CycleTabs(shift ? -1 : 1);
+                return;
+            }
             if (control && !shift)
             {
                 var previous = input.IsNewKeyPressed(MyKeys.PageUp);
@@ -277,6 +289,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         )
     {
         internal bool HasUnread { get; set; }
+        internal bool HasUnderline { get; set; }
 
         protected override void DrawBackground(float transitionAlpha)
         {
@@ -285,7 +298,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     * HudOpacity
                     * (prominent || Checked || HasHighlight || HasFocus ? 0.85f : 0.38f)
             );
-            if (!HasUnread)
+            if (!Checked && !HasUnderline && !HasUnread)
                 return;
 
             // Match the native button's pixel origin while its internal padding is applied.
@@ -295,7 +308,39 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 )
             );
             var pixels = new Vector2I(MyGuiManager.GetScreenSizeFromNormalizedSize(Size));
-            var leg = (int)MathF.Round(MyGuiManager.GetScreenSizeFromNormalizedSize(Units(0, 8)).Y);
+            int Pixels(float units) =>
+                Math.Max(
+                    1,
+                    (int)
+                        MathF.Round(MyGuiManager.GetScreenSizeFromNormalizedSize(Units(0, units)).Y)
+                );
+            void Fill(int x, int y, int width, int height, Color color) =>
+                MyGuiManager.DrawSpriteBatch(
+                    BlankTexture,
+                    new Rectangle(topLeft.X + x, topLeft.Y + y, width, height),
+                    color * transitionAlpha,
+                    ignoreBounds: false,
+                    waitTillLoaded: true
+                );
+
+            if (HasUnderline)
+            {
+                // A thick bar under the tile marks a player with unread whispers.
+                var bar = Pixels(4);
+                Fill(0, pixels.Y - bar, pixels.X, bar, UnreadColor);
+            }
+            if (Checked)
+            {
+                var line = Pixels(2);
+                Fill(0, 0, pixels.X, line, SelectedColor);
+                Fill(0, pixels.Y - line, pixels.X, line, SelectedColor);
+                Fill(0, line, line, pixels.Y - 2 * line, SelectedColor);
+                Fill(pixels.X - line, line, line, pixels.Y - 2 * line, SelectedColor);
+            }
+            if (!HasUnread)
+                return;
+
+            var leg = Pixels(8);
             MyGuiManager.DrawSpriteBatch(
                 MyGuiConstants.LISTBOX_ITEM_NEW_CONTENT_HIGHLIGHT_TEXTURE,
                 new Rectangle(topLeft.X + pixels.X - leg, topLeft.Y, leg, leg),
@@ -417,13 +462,23 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private void UpdateQuickPeers(HashSet<long> unread)
     {
+        peerRefreshAge = 0;
         var pixels = (int)
             Math.Ceiling(MyGuiManager.GetScreenSizeFromNormalizedSize(Units(0, AvatarSize)).Y);
-        var next = session
-            .Recents.Where(unread.Contains)
+        // Unread whisper senders first, then everyone a Nearby message would reach.
+        var waiting = session.Recents.Where(unread.Contains).ToArray();
+        var nearby = state.NearbyPlayers().Where(state.CanSideWhisper);
+        var next = waiting
+            .Concat(nearby.Except(waiting))
             .Take(QuickSlots)
             .Select(peer =>
-                (Peer: peer, Name: session.Name(peer), Texture: state.Avatar(peer, pixels))
+                (
+                    Peer: peer,
+                    Name: state.PlayerName(peer),
+                    Texture: state.Avatar(peer, pixels),
+                    Unread: unread.Contains(peer),
+                    Selected: Selection == (SideChatAudience.Direct, peer)
+                )
             )
             .ToArray();
         if (quick.SequenceEqual(next))
@@ -432,16 +487,18 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         direct.Controls.Clear();
         for (var index = 0; index < quick.Length; index++)
         {
-            var (peer, name, texture) = quick[index];
+            var (peer, name, texture, isUnread, selected) = quick[index];
             var x = index * ButtonStep;
             var tab = PutButton(
                 direct,
                 "BetterSideChatPeer-" + peer,
                 x,
                 0,
-                () => pending = () => Select(SideChatAudience.Direct, peer)
+                () => pending = () => SelectPeer(peer, name)
             );
-            tab.SetToolTip(name + " · Unread whisper");
+            tab.Checked = selected;
+            tab.HasUnderline = isUnread;
+            tab.SetToolTip(name + (isUnread ? " · Unread whisper" : " · Whisper"));
             var username = state.PlayerName(peer);
             var size = Units(AvatarSize, AvatarSize);
             var image = new MyGuiControlImage(
@@ -476,6 +533,31 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 );
             }
         }
+    }
+
+    // Tab walks the whole strip: the channels, then the listed players.
+    private void CycleTabs(int step)
+    {
+        var peer =
+            Selection.Audience == SideChatAudience.Direct
+                ? Array.FindIndex(quick, slot => slot.Peer == Selection.Target)
+                : -1;
+        var index =
+            peer >= 0
+                ? Channels.Length + peer
+                : Array.IndexOf(Channels, session.PublicSelection.Audience);
+        var count = Channels.Length + quick.Length;
+        var next = (index + step + count) % count;
+        if (next < Channels.Length)
+            SelectChannel(Channels[next]);
+        else
+            SelectPeer(quick[next - Channels.Length].Peer, quick[next - Channels.Length].Name);
+    }
+
+    private void SelectPeer(long peer, string name)
+    {
+        session.SelectDirect(peer, name);
+        Select(SideChatAudience.Direct, peer);
     }
 
     private void SelectChannel(SideChatAudience audience) =>
@@ -514,6 +596,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             displayed = selection;
             stateRevision = state.Revision;
         }
+        // Players come into and leave Nearby range without a chat event.
+        else if (++peerRefreshAge >= PeerRefreshFrames)
+            UpdateUnread();
         UpdateChannelButtons();
         if (composing)
             UpdateComposer();
@@ -546,13 +631,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             rows.Add((body, entry.Timestamp.ToLocalTime().ToString("HH:mm")));
         }
         var rowsHeight = rows.Sum(row => row.Body.Size.Y / Y);
-        // The stock chat keeps its last line this far above the bottom edge.
-        const float bottomInset = 17;
-        var content = new CommsSurface(
-            HistoryWidth,
-            Math.Max(HistoryHeight, 5 + rowsHeight + bottomInset)
-        );
-        var y = content.Size.Y / Y - rowsHeight - bottomInset;
+        const float viewHeight = HistoryHeight - StatusHeight;
+        var content = new CommsSurface(HistoryWidth, Math.Max(viewHeight, 5 + rowsHeight));
+        var y = content.Size.Y / Y - rowsHeight;
         rowBounds.Clear();
         foreach (var (body, time) in rows)
         {
@@ -569,10 +650,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             y += body.Size.Y / Y;
         }
         if (composing && rows.Count == 0)
-            content.Label(EmptyText(), 0, HistoryHeight - 37, HistoryWidth - 20, 0.63f);
+            content.Label(EmptyText(), 0, viewHeight - 20, HistoryWidth - 20, 0.63f);
 
         history.Controls.Clear();
-        scroll = history.Scroll(content, 0, 0, Width - 8, HistoryHeight);
+        scroll = history.Scroll(content, 0, 0, Width - 8, viewHeight);
         if (wasAtEnd || stayAtEnd)
             scroll.SetVerticalScrollbarValue(float.MaxValue);
         else
@@ -643,6 +724,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         if (feedback.Text != (status ?? ""))
             feedback.Text = status ?? "";
         feedback.Visible = status != null;
+        recipient.Visible = status == null;
         if (recipient.Text != label)
         {
             recipient.Text = label;
@@ -699,8 +781,15 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         {
             if (session.Draft(key) == text)
                 session.SaveDraft(key, "");
-            CloseScreen();
-            return;
+            // A whisper is a conversation: stay on its tab until Escape.
+            if (key.Audience != SideChatAudience.Direct)
+            {
+                CloseScreen();
+                return;
+            }
+            changingDraft = true;
+            draft.Text = new StringBuilder();
+            changingDraft = false;
         }
         FocusedControl = draft;
         UpdateComposer();

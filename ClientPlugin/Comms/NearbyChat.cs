@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Sandbox.Engine.Multiplayer;
 using Sandbox.Game.Entities.Character;
 using Sandbox.Game.Gui;
@@ -34,6 +35,13 @@ internal sealed partial class ChatState
         position = entity.PositionComp.GetPosition();
         return position.IsValid();
     }
+
+    // Players a Nearby message would reach now, in the online list's order.
+    internal long[] NearbyPlayers() =>
+        NearbyAvailable
+        && TryPosition(session.ControlledEntity?.Entity ?? session.LocalCharacter, out var origin)
+            ? NearbyRecipients(origin).ToArray()
+            : Array.Empty<long>();
 
     private HashSet<long> NearbyRecipients(Vector3D origin)
     {

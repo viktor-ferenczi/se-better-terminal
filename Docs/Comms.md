@@ -28,20 +28,28 @@ clears after those rows are visible in the focused composer. The passive HUD
 leaves them unread.
 Press **Enter** or click the paper plane to send. In the Side Chat composer,
 **Shift+Enter** inserts a line break and **Ctrl+Enter** opens **Terminal → Comms**.
-**Ctrl+PageUp** and **Ctrl+PageDown** cycle the channel tabs and wrap at the
+**Ctrl+PageUp** and **Ctrl+PageDown** cycle the channel tabs only and wrap at the
 ends. From a Direct conversation, cycling starts from the last public tab.
 The editor shows the line at the caret and keeps the full draft with its
-conversation. Up and Down move between draft lines. Escape or a successful
-send returns input to gameplay and hides the editor and Send button.
+conversation. Up and Down move between draft lines. Escape returns
+input to gameplay and hides the editor and Send button. So does a successful
+send to Global, Faction or Nearby. After a whisper to one player the composer
+stays open on that conversation until Escape. A yellow border marks the
+selected tab.
 From gameplay, **Shift+Enter** still opens the stock HUD chat by default,
 including Keen's chat commands.
 
-Up to two unread whisper senders appear beside the gray divider. Each tile uses
-the player's avatar or initials. Select an avatar to read and reply. Once all
-pending messages from that sender have been displayed in a focused transcript,
-their avatar leaves the unread group. A fresh whisper can bring it back.
+Players appear beside the gray divider, up to seven: first the senders of
+unread whispers, then everyone a Nearby message would reach. Each tile uses
+the player's avatar or initials. Select one to read and reply. A thick bar
+under a tile marks unread whispers. It goes away once all pending messages
+from that sender have been displayed in a focused transcript, and a sender
+who is out of Nearby range then leaves the strip. A fresh whisper can bring
+them back. **Tab** and **Shift+Tab** step through the channel tabs and the
+listed players, and wrap at the ends.
 A different sender's arrival preserves the active recipient and draft. The
-recipient stays named above the composer. Leaving compose mode saves the
+recipient stays named above the composer, where a status message replaces
+it while there is one. Leaving compose mode saves the
 recipient and draft for the next visit.
 
 Enable **Quick Reply** in Better Terminal settings to open a
@@ -54,7 +62,7 @@ With the option off, **Chat Screen** starts on Global in a fresh session and
 reopens the last Side Chat conversation during that session.
 
 Open **Terminal → Comms** for complete conversations and unread senders beyond
-the two quick slots.
+the quick slots.
 
 ### Nearby delivery
 
