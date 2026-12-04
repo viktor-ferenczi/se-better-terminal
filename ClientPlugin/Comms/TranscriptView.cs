@@ -44,7 +44,7 @@ internal sealed partial class CommsPage
         new Color(235, 214, 191),
     };
 
-    private static Color AuthorColor(string username)
+    internal static Color AuthorColor(string username)
     {
         // Ordinal FNV-1a over UTF-16 code units. String.GetHashCode is process-dependent.
         var hash = 2166136261u;
@@ -595,7 +595,7 @@ internal sealed partial class CommsPage
         }
     }
 
-    private sealed class SelectableMessage : MyGuiControlMultilineText
+    internal sealed class SelectableMessage : MyGuiControlMultilineText
     {
         private const float BodyScale = 0.70f;
         private const string BlankTexture = "Textures\\GUI\\Blank.dds";
@@ -607,6 +607,10 @@ internal sealed partial class CommsPage
         private static readonly System.Reflection.PropertyInfo RichLineText = RichLines
             .ReturnType.GetGenericArguments()[0]
             .GetProperty("DebugText");
+        private static readonly Func<string, StringBuilder, float, float, int> ComputeCharsThatFit =
+            AccessTools.MethodDelegate<Func<string, StringBuilder, float, float, int>>(
+                AccessTools.Method(typeof(MyGuiManager), "ComputeNumCharsThatFit")
+            );
         private readonly Action focus;
         private readonly float lineHeight;
         private readonly List<(int Start, int End, float Indent)> lines = new();
@@ -648,7 +652,9 @@ internal sealed partial class CommsPage
             string query,
             string prefix,
             Color authorColor,
-            float lineHeight
+            float lineHeight,
+            bool showTextShadow = false,
+            float firstLineInset = 0f
         )
             : base(
                 size: Units(width, 40),
@@ -657,7 +663,8 @@ internal sealed partial class CommsPage
                 textBoxAlign: TopLeft,
                 drawScrollbarH: false,
                 drawScrollbarV: false,
-                selectable: true
+                selectable: true,
+                showTextShadow: showTextShadow
             )
         {
             Entry = entry;
@@ -666,9 +673,20 @@ internal sealed partial class CommsPage
             Name = "BetterChatMessage";
             CanHaveFocus = true;
             m_text.Append(prefix).Append(entry.Text);
+            if (firstLineInset > 0f)
+                WrapFlushLeft(firstLineInset);
+            else
+                WrapCompact(prefix.Length != 0);
+
+            Size = new Vector2(Size.X, lines.Count * lineHeight);
+            BuildTextRuns(prefix.Length, authorColor, query);
+        }
+
+        private void WrapCompact(bool hasAuthor)
+        {
             m_label.Append(m_text, Font, TextScaleWithLanguage, Vector4.One);
             ReadWrappedLines(0, 0);
-            if (prefix.Length != 0 && lines.Count > 1)
+            if (hasAuthor && lines.Count > 1)
             {
                 // Like Discord compact, continuation lines use a fixed hanging
                 // indent just past the author column. Let Keen wrap both widths.
@@ -685,9 +703,47 @@ internal sealed partial class CommsPage
                 );
                 ReadWrappedLines(start, indent);
             }
+        }
 
-            Size = new Vector2(Size.X, lines.Count * lineHeight);
-            BuildTextRuns(prefix.Length, authorColor, query);
+        private void WrapFlushLeft(float firstLineInset)
+        {
+            var text = m_text.ToString();
+            var indent = firstLineInset;
+            var start = 0;
+            do
+            {
+                var newline = text.IndexOf('\n', start);
+                var paragraphEnd = newline < 0 ? text.Length : newline;
+                if (paragraphEnd > start && text[paragraphEnd - 1] == '\r')
+                    paragraphEnd--;
+                do
+                {
+                    // Measure the original text so runs of spaces and explicit
+                    // newlines keep their offsets when drawn and selected.
+                    var length = paragraphEnd - start;
+                    var fit = ComputeCharsThatFit(
+                        Font,
+                        new StringBuilder(text, start, length, length),
+                        TextScaleWithLanguage,
+                        m_label.MaxLineWidth - indent
+                    );
+                    var end = start + Math.Min(length, Math.Max(1, fit));
+                    if (end < paragraphEnd)
+                    {
+                        var space = text.LastIndexOf(' ', end - 1, end - start);
+                        if (space >= start && !text.AsSpan(start, space - start).IsWhiteSpace())
+                            end = space + 1;
+                        else if (char.IsLowSurrogate(text[end]))
+                            end = end - 1 > start ? end - 1 : end + 1;
+                    }
+                    lines.Add((start, end, indent));
+                    indent = 0f;
+                    start = end;
+                } while (start < paragraphEnd);
+                if (newline < 0)
+                    break;
+                start = newline + 1;
+            } while (start <= text.Length);
         }
 
         // Keen's read-only text control draws rich-label wraps but maps its
@@ -733,9 +789,8 @@ internal sealed partial class CommsPage
             m_label.MaxLineWidth = float.MaxValue;
             m_label.Clear();
             m_label.CharactersDisplayed = -1;
-            const string spacer = "    ";
-            var spacerWidth = MyGuiManager
-                .MeasureString(Font, new StringBuilder(spacer), TextScaleWithLanguage)
+            var spaceWidth = MyGuiManager
+                .MeasureString(Font, new StringBuilder(" "), TextScaleWithLanguage)
                 .X;
             for (var i = 0; i < lines.Count; i++)
             {
@@ -743,12 +798,23 @@ internal sealed partial class CommsPage
                 if (i != 0)
                     m_label.AppendLine();
                 if (line.Indent > 0)
+                {
+                    // Keep the spacer at or below the body scale. Enlarging a
+                    // short spacer also enlarges the native line height.
+                    var spacer = new StringBuilder().Append(
+                        ' ',
+                        (int)MathF.Ceiling(line.Indent / spaceWidth)
+                    );
+                    var spacerWidth = MyGuiManager
+                        .MeasureString(Font, spacer, TextScaleWithLanguage)
+                        .X;
                     m_label.Append(
                         spacer,
                         Font,
-                        TextScaleWithLanguage * line.Indent / spacerWidth,
+                        TextScaleWithLanguage * Math.Min(1f, line.Indent / spacerWidth),
                         Vector4.Zero
                     );
+                }
                 foreach (var run in runs)
                 {
                     var start = Math.Max(line.Start, run.Start);

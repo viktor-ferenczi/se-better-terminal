@@ -47,6 +47,76 @@ Check(
 Check(utils, "GetImageRGBA", typeof(bool), typeof(int), typeof(byte[]), typeof(int));
 
 var plugin = Assembly.LoadFrom(Path.GetFullPath(args[1]));
+var terminalConfig = plugin.GetType("ClientPlugin.Config", true)!;
+var configSerializer = new System.Xml.Serialization.XmlSerializer(terminalConfig);
+foreach (
+    var (xml, terminal, side) in new[]
+    {
+        ("", true, true),
+        ("<EnableEnhancedComms>true</EnableEnhancedComms>", true, true),
+        ("<EnableEnhancedComms>false</EnableEnhancedComms>", false, false),
+        (
+            "<EnableSideChat>true</EnableSideChat><EnableEnhancedComms>false</EnableEnhancedComms>",
+            false,
+            true
+        ),
+        (
+            "<EnableTerminalComms>true</EnableTerminalComms><EnableEnhancedComms>false</EnableEnhancedComms>",
+            true,
+            false
+        ),
+        (
+            "<EnableTerminalComms>false</EnableTerminalComms><SideChatBackgroundOpacity>65</SideChatBackgroundOpacity><EnableSideChat>true</EnableSideChat>",
+            false,
+            true
+        ),
+        ("<SideChatBackgroundOpacity>0</SideChatBackgroundOpacity>", true, true),
+    }
+)
+{
+    var config = configSerializer.Deserialize(new StringReader($"<Config>{xml}</Config>"))!;
+    void CheckConfig(object value)
+    {
+        if (
+            (bool)terminalConfig.GetProperty("EnableTerminalComms")!.GetValue(value)! != terminal
+            || (bool)terminalConfig.GetProperty("EnableSideChat")!.GetValue(value)! != side
+        )
+            throw new InvalidOperationException($"Unexpected Comms options for {xml}");
+    }
+
+    CheckConfig(config);
+    using var saved = new StringWriter();
+    configSerializer.Serialize(saved, config);
+    if (
+        saved.ToString().Contains("<EnableEnhancedComms>")
+        || saved.ToString().Contains("<SideChatBackgroundOpacity>")
+    )
+        throw new InvalidOperationException("Saved config still contains obsolete settings.");
+    CheckConfig(configSerializer.Deserialize(new StringReader(saved.ToString()))!);
+}
+Console.WriteLine("PASS chat defaults, legacy migration, explicit overrides and obsolete opacity");
+
+var latestReply = terminalConfig.GetProperty("SideChatReplyToLatest")!;
+foreach (
+    var (xml, expected) in new[]
+    {
+        ("<Config />", false),
+        ("<Config><SideChatReplyToLatest>true</SideChatReplyToLatest></Config>", true),
+    }
+)
+{
+    var config = configSerializer.Deserialize(new StringReader(xml))!;
+    using var saved = new StringWriter();
+    configSerializer.Serialize(saved, config);
+    var reloaded = configSerializer.Deserialize(new StringReader(saved.ToString()))!;
+    if (
+        (bool)latestReply.GetValue(config)! != expected
+        || (bool)latestReply.GetValue(reloaded)! != expected
+    )
+        throw new InvalidOperationException("Unexpected Side Chat latest sender option.");
+}
+Console.WriteLine("PASS latest sender is off by default and the opt-in survives serialization");
+
 var avatarType = plugin.GetType("ClientPlugin.Comms.ChatAvatars", true)!;
 var bindings = avatarType.GetNestedType("SteamImages", BindingFlags.NonPublic)!;
 _ = Activator.CreateInstance(bindings, nonPublic: true);

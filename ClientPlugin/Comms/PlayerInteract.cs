@@ -14,6 +14,7 @@ using VRage.Game;
 using VRage.Game.Entity.UseObject;
 using VRage.Game.ModAPI;
 using VRage.Game.Models;
+using VRage.Input;
 using VRage.Utils;
 using VRageMath;
 using VRageRender;
@@ -60,20 +61,48 @@ internal static partial class CommsFeature
 
         private static bool TryOpenDirectMessage(IMyControllableEntity controlled)
         {
+            var quickChat = SideChatEnabled;
+            var input = MyInput.Static;
+            // Native Interact runs on release. Both keys in a chord can come
+            // up in the same frame, so include the prior modifier state.
+            if (
+                quickChat
+                && (
+                    input.IsAnyShiftKeyPressed()
+                    || input.WasKeyPress(MyKeys.Shift)
+                    || input.WasKeyPress(MyKeys.LeftShift)
+                    || input.WasKeyPress(MyKeys.RightShift)
+                    || input.IsAnyAltKeyPressed()
+                    || input.WasKeyPress(MyKeys.Alt)
+                    || input.WasKeyPress(MyKeys.LeftAlt)
+                    || input.WasKeyPress(MyKeys.RightAlt)
+                )
+            )
+                return false;
+
             var target = FindTarget(controlled);
             if (target == null || !(controlled is MyCharacter character))
                 return false;
 
-            MyGuiScreenTerminal.Show(MyTerminalPageEnum.Comms, character, character);
-            if (
-                !(MyGuiScreenGamePlay.ActiveGameplayScreen is MyGuiScreenTerminal terminal)
-                || MyGuiScreenTerminal.GetCurrentScreen() != MyTerminalPageEnum.Comms
-                || !TerminalPage.Pages.TryGetValue(terminal, out var page)
+            var recipient = target.GetPlayerIdentityId();
+            var control =
+                input.IsAnyCtrlKeyPressed()
+                || input.WasKeyPress(MyKeys.Control)
+                || input.WasKeyPress(MyKeys.LeftControl)
+                || input.WasKeyPress(MyKeys.RightControl);
+            if (quickChat && !control)
+                OpenSideChat(recipient);
+            else if (
+                !OpenTerminalComms(
+                    character,
+                    ChatChannel.Private,
+                    recipient,
+                    selectStockWhisper: true
+                )
             )
                 return false;
 
             ClearHighlight();
-            page.Select(ChatChannel.Private, target.GetPlayerIdentityId());
             return true;
         }
 
@@ -81,7 +110,8 @@ internal static partial class CommsFeature
         {
             var session = MySession.Static;
             if (
-                State?.Options.DirectMessageWithInteract != true
+                !Enabled
+                || !State.Options.DirectMessageWithInteract
                 || !CanOpenChat()
                 || !(MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay)
                 || session.IsUnloading
@@ -168,7 +198,7 @@ internal static partial class CommsFeature
                 || id.SerialId != 0
                 || !players.TryGetPlayerById(id, out var player)
                 || !ReferenceEquals(player.Character, target)
-                || !State.CanSend(ChatChannel.Private, recipient)
+                || !State.CanSideWhisper(recipient)
             )
                 return null;
 

@@ -331,12 +331,14 @@ internal sealed class InkCenteredLabel : MyGuiControlLabel
 // Terminal textbox textures and foreground opacity.
 internal sealed class CommsDraft : MyGuiControlMultilineEditableText
 {
-    internal CommsDraft(Vector2 size, string text)
+    private readonly float? hudBackgroundOpacity;
+
+    internal CommsDraft(Vector2 size, string text, float? hudBackgroundOpacity = null)
         : base(
             size: size,
             font: "Blue",
             textScale: 0.8f,
-            contents: new StringBuilder(text),
+            contents: hudBackgroundOpacity.HasValue ? null : new StringBuilder(text),
             drawScrollbarV: false,
             drawScrollbarH: false,
             textBoxAlign: CommsSurface.TopLeft,
@@ -348,17 +350,59 @@ internal sealed class CommsDraft : MyGuiControlMultilineEditableText
             )
         )
     {
+        this.hudBackgroundOpacity = hudBackgroundOpacity;
         Name = "BetterChatDraft";
         TextWrap = true;
         ForceUseOfUiOpacityForBackground = true;
         SetToolTip("Type a message");
+        if (hudBackgroundOpacity.HasValue)
+        {
+            var inset = Math.Max(0f, (size.Y - GetCarriageHeight()) / 2f);
+            TextPadding = new MyGuiBorderThickness(0.008f, 0.008f, inset, inset);
+            Text = new StringBuilder(text);
+        }
+    }
+
+    protected override void DrawBackground(float transitionAlpha) =>
+        base.DrawBackground(transitionAlpha * (hudBackgroundOpacity ?? 1f));
+
+    private static class HudTextbox
+    {
+        private static readonly MyGuiControlTextbox.StyleDefinition Style =
+            MyGuiControlTextbox.GetVisualStyle(MyGuiControlTextboxStyleEnum.Default);
+        internal static readonly MyGuiCompositeTexture Normal = Stretch(Style.NormalTexture);
+        internal static readonly MyGuiCompositeTexture Highlight = Stretch(Style.HighlightTexture);
+        internal static readonly MyGuiCompositeTexture Focus = Stretch(
+            Style.FocusTexture ?? Style.HighlightTexture
+        );
+
+        // Use Keen's one-row HUD skin on the editable text control.
+        private static MyGuiCompositeTexture Stretch(MyGuiCompositeTexture texture) =>
+            new()
+            {
+                LeftCenter = texture.LeftTop,
+                Center = texture.CenterTop,
+                RightCenter = texture.RightTop,
+            };
     }
 
     public override void Draw(float transitionAlpha, float backgroundTransitionAlpha)
     {
-        BackgroundTexture = HasHighlight
-            ? MyGuiConstants.TEXTURE_TEXTBOX_HIGHLIGHT
-            : MyGuiConstants.TEXTURE_TEXTBOX;
+        if (hudBackgroundOpacity.HasValue)
+        {
+            // Keep the caret's complete visual line in the one-row viewport.
+            SetScrollbarValueV = ScrollbarValueV + GetCarriageOffset(CarriagePositionIndex).Y;
+            BackgroundTexture =
+                HasHighlight ? HudTextbox.Highlight
+                : HasFocus ? HudTextbox.Focus
+                : HudTextbox.Normal;
+        }
+        else
+        {
+            BackgroundTexture = HasHighlight
+                ? MyGuiConstants.TEXTURE_TEXTBOX_HIGHLIGHT
+                : MyGuiConstants.TEXTURE_TEXTBOX;
+        }
         base.Draw(transitionAlpha, backgroundTransitionAlpha);
     }
 }

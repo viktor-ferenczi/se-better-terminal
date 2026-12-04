@@ -89,6 +89,7 @@ public sealed class ChatEntry
     public string Text { get; set; }
     public string Author { get; set; }
     public DateTime Timestamp { get; set; }
+    internal bool IsNearby { get; init; }
 }
 
 internal sealed class ChatPlayer
@@ -125,6 +126,7 @@ internal sealed partial class ChatState
         );
     private readonly string directory = Path.Combine(MyFileSystem.UserDataPath, "BetterChat");
     private readonly List<ChatEntry> live = new();
+    private readonly List<ChatEntry> nearby = new();
     private readonly HashSet<ChatEntry> unread = new();
     private readonly Dictionary<(ChatChannel Channel, long Target), DateTime> lastViewed = new();
     private List<ChatEntry> saved = new();
@@ -145,6 +147,9 @@ internal sealed partial class ChatState
     internal ChatState() => Options = Load<ChatOptions>(OptionsPath) ?? new ChatOptions();
 
     internal ChatOptions Options { get; }
+    internal SideChatSession SideChat { get; private set; } = new();
+    internal IReadOnlyList<ChatEntry> Nearby => nearby;
+    internal bool HasUnreadNearby => nearby.Exists(unread.Contains);
     internal int Revision { get; private set; }
     internal bool CanPersist => scope != null;
     internal bool LogsEnabled => CanPersist && Options.LoggedScopes.Contains(scope);
@@ -175,7 +180,8 @@ internal sealed partial class ChatState
     internal (GpsSharing Rule, ChatChannel Channel) GpsRule(
         ChatChannel channel,
         string text,
-        bool chatCommands = false
+        bool chatCommands = false,
+        bool protectGlobalGps = true
     )
     {
         if (!HasGps(text))
@@ -199,7 +205,7 @@ internal sealed partial class ChatState
         }
         var rule = channel switch
         {
-            ChatChannel.Global => Options.GlobalGps,
+            ChatChannel.Global when protectGlobalGps => Options.GlobalGps,
             ChatChannel.Faction => Options.FactionGps,
             _ => GpsSharing.Allow,
         };
@@ -251,7 +257,14 @@ internal sealed partial class ChatState
         MyGuiSandbox.AddScreen(box);
     }
 
-    internal bool Send(ChatChannel channel, long target, string draft, out string error)
+    internal bool Send(
+        ChatChannel channel,
+        long target,
+        string draft,
+        out string error,
+        bool chatCommands = true,
+        bool protectGlobalGps = true
+    )
     {
         error = null;
         if (string.IsNullOrWhiteSpace(draft))
@@ -261,13 +274,17 @@ internal sealed partial class ChatState
             error = "Messages can contain up to 200 characters.";
             return false;
         }
-        var gps = GpsRule(channel, draft, chatCommands: true);
+        var gps = GpsRule(channel, draft, chatCommands, protectGlobalGps);
         if (gps.Rule == GpsSharing.Deny)
         {
             error = GpsWarning(gps.Channel);
             return false;
         }
-        if (!CanSend(channel, target))
+        var canSend =
+            !chatCommands && channel == ChatChannel.Private
+                ? CanSideWhisper(target)
+                : CanSend(channel, target);
+        if (!canSend)
         {
             error = "This conversation is unavailable.";
             return false;
@@ -275,7 +292,7 @@ internal sealed partial class ChatState
 
         var player = session.LocalHumanPlayer;
         var chat = session.ChatSystem;
-        if (chat.CommandSystem.CanHandle(draft))
+        if (chatCommands && chat.CommandSystem.CanHandle(draft))
         {
             MyHud.Chat.ShowMessage(player.PlatformDisplayName, draft);
             chat.CommandSystem.Handle(draft);
@@ -283,7 +300,10 @@ internal sealed partial class ChatState
         }
 
         var sendToOthers = true;
-        MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, draft, ref sendToOthers);
+        // An explicitly addressed Direct reply must go through Keen's native
+        // whisper route, including when its text looks like a chat command.
+        if (chatCommands || channel != ChatChannel.Private)
+            MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, draft, ref sendToOthers);
         if (sendToOthers)
         {
             if (MyMultiplayer.Static is { } multiplayer)
@@ -335,6 +355,8 @@ internal sealed partial class ChatState
             live.Clear();
             unread.Clear();
             lastViewed.Clear();
+            SideChat = new SideChatSession();
+            nearby.Clear();
             ResetHudReads();
             native.Clear();
             nativeSeeded = false;
@@ -392,18 +414,28 @@ internal sealed partial class ChatState
         ChatMessageCustomData? custom
     )
     {
-        // Keen's HUD stores the normal multiplayer transcript. In a local transport
-        // session without an active game service its handler exits before recording.
-        if (
-            MyGameService.IsActive
-            || session == null
-            || OwnIdentity == 0
-            || !VisibleChannel(channel)
-        )
-            return;
+        var own = OwnIdentity;
         var sender = custom?.SenderId is ulong identity
             ? (long)identity
-            : session.Players.TryGetIdentityId(platformId);
+            : session?.Players.TryGetIdentityId(platformId) ?? 0;
+        if (
+            !custom.HasValue
+            && !string.IsNullOrWhiteSpace(text)
+            && session == MySession.Static
+            && own != 0
+            && (
+                channel == ChatChannel.Global
+                || channel == ChatChannel.Faction && Faction?.FactionId == target
+                || channel == ChatChannel.Private && target == own
+            )
+            && RemotePlayer(sender)?.Id.SteamId == platformId
+        )
+            SideChat.Arrived(sender, PlayerName(sender), channel == ChatChannel.Private);
+
+        // Keen's HUD stores the normal multiplayer transcript. In a local transport
+        // session without an active game service its handler exits before recording.
+        if (MyGameService.IsActive || session == null || own == 0 || !VisibleChannel(channel))
+            return;
         if (
             channel == ChatChannel.Private && sender != OwnIdentity && target != OwnIdentity
             || channel == ChatChannel.Faction && Faction?.FactionId != target
@@ -415,6 +447,28 @@ internal sealed partial class ChatState
         if (string.IsNullOrEmpty(name) && sender == 0)
             name = connection.GetMemberPlatformName(platformId);
         AddMessage(channel, sender, target, text, name, DateTime.UtcNow);
+    }
+
+    internal void OpenLatestSideReply() =>
+        SideChat.OpenLatestReply(identity => RemotePlayer(identity) != null);
+
+    private MyPlayer RemotePlayer(long identity)
+    {
+        var players = session?.Players;
+        if (
+            identity == 0
+            || identity == OwnIdentity
+            || players == null
+            || players.IdentityIsNpc(identity)
+            || !players.TryGetPlayerId(identity, out var id)
+            || id.SteamId == 0
+            || id.SteamId == account
+            || id.SerialId != 0
+            || !players.TryGetPlayerById(id, out var player)
+            || player.Identity?.IdentityId != identity
+        )
+            return null;
+        return player;
     }
 
     private void AddMessage(
@@ -454,9 +508,28 @@ internal sealed partial class ChatState
             unread.Count == 0
                 ? null
                 : Conversation(channel, target).FirstOrDefault(unread.Contains);
-        lastViewed[(channel, target)] = DateTime.UtcNow;
+        Visit(channel, target);
         MarkRead(channel, target);
         return firstUnread;
+    }
+
+    internal void Visit(ChatChannel channel, long target) =>
+        lastViewed[(channel, target)] = DateTime.UtcNow;
+
+    internal void MarkVisibleRead(
+        IReadOnlyList<(ChatEntry Entry, float Top, float Bottom)> rows,
+        float top,
+        float bottom
+    )
+    {
+        if (unread.Count == 0)
+            return;
+        var changed = false;
+        foreach (var row in rows)
+            if (row.Top >= top && row.Bottom <= bottom)
+                changed |= unread.Remove(row.Entry);
+        if (changed)
+            Revision++;
     }
 
     internal void MarkRead(ChatChannel channel, long target)
@@ -489,6 +562,8 @@ internal sealed partial class ChatState
         Detach();
         session = null;
         history = null;
+        SideChat = new SideChatSession();
+        nearby.Clear();
     }
 
     internal void ReleaseRetiredAvatars() => avatars.Update();
@@ -499,6 +574,26 @@ internal sealed partial class ChatState
         || channel == ChatChannel.BroadcastController
         || channel == ChatChannel.Faction
         || channel == ChatChannel.Private;
+
+    internal void AddNearby(long sender, string name, string text)
+    {
+        nearby.Add(
+            new ChatEntry
+            {
+                IsNearby = true,
+                Sender = sender,
+                Author = name,
+                Text = text,
+                Timestamp = DateTime.UtcNow,
+            }
+        );
+        if (nearby.Count > 140)
+        {
+            unread.Remove(nearby[0]);
+            nearby.RemoveAt(0);
+        }
+        Revision++;
+    }
 
     internal IEnumerable<ChatEntry> Conversation(ChatChannel channel, long target)
     {
@@ -523,6 +618,16 @@ internal sealed partial class ChatState
             if (ConversationKey(message) is { } key)
                 keys.Add(key);
         return keys;
+    }
+
+    // The sender of the most recent whisper that is still unread, or 0.
+    internal long LatestUnreadWhisper()
+    {
+        var senders = UnreadConversations()
+            .Where(key => key.Channel == ChatChannel.Private)
+            .Select(key => key.Target)
+            .ToHashSet();
+        return SideChat.Recents.FirstOrDefault(senders.Contains);
     }
 
     internal Dictionary<long, DateTime> PrivateLastMessages()
@@ -570,6 +675,8 @@ internal sealed partial class ChatState
 
     private (ChatChannel Channel, long Target)? ConversationKey(ChatEntry entry)
     {
+        if (entry.IsNearby)
+            return null;
         if (entry.Channel == ChatChannel.Private)
         {
             var peer = Peer(entry, OwnIdentity);

@@ -28,7 +28,10 @@ namespace ClientPlugin
         private DoubleClickAction doubleClickAction = DoubleClickAction.None;
         private bool enableShipOrganizer = true;
         private bool organizerPrefixShipName = true;
-        private bool enableEnhancedComms = true;
+        private bool? legacyEnableEnhancedComms;
+        private bool? enableTerminalComms;
+        private bool? enableSideChat;
+        private bool sideChatReplyToLatest;
 
         #endregion
 
@@ -55,20 +58,48 @@ namespace ClientPlugin
             set => SetField(ref defaultSearchText, value);
         }
 
-        [Separator("Comms")]
+        [Separator("Chat")]
         [Checkbox(
-            label: "Enhanced Comms",
-            description: "Uncheck to restore the stock Terminal tab and chat shortcuts"
+            label: "Better Comms",
+            description: "Use the enhanced Comms tab in the Terminal."
         )]
-        public bool EnableEnhancedComms
+        public bool EnableTerminalComms
         {
-            get => enableEnhancedComms;
-            set => SetField(ref enableEnhancedComms, value);
+            get => enableTerminalComms ?? legacyEnableEnhancedComms ?? true;
+            set => SetField(ref enableTerminalComms, value);
         }
+
+        [Checkbox(label: "Better Quick Chat", description: "Use the Quick Chat HUD and composer.")]
+        public bool EnableSideChat
+        {
+            get => enableSideChat ?? legacyEnableEnhancedComms ?? true;
+            set => SetField(ref enableSideChat, value);
+        }
+
+        [Checkbox(
+            label: "Quick Reply",
+            description: "Open a private reply to the latest available sender."
+        )]
+        public bool SideChatReplyToLatest
+        {
+            get => sideChatReplyToLatest;
+            set => SetField(ref sideChatReplyToLatest, value);
+        }
+
+        // Read the old shared switch as a fallback for either missing setting.
+        [XmlElement("EnableEnhancedComms")]
+        public bool LegacyEnableEnhancedComms
+        {
+            get => legacyEnableEnhancedComms ?? true;
+            set => legacyEnableEnhancedComms = value;
+        }
+
+        public bool ShouldSerializeLegacyEnableEnhancedComms() => false;
 
         [XmlIgnore]
         [Checkbox(
-            description: "Look at a nearby player and use the game's Interact binding to open their conversation"
+            label: "Quick Whisper",
+            description: "Use Interact while looking at a player to open their conversation."
         )]
         public bool OpenDirectMessagesWithInteract
         {

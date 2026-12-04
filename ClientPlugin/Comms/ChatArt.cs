@@ -150,7 +150,7 @@ internal static class ChatArt
         return NativeIcon(dotSpacerTexture, 26);
     }
 
-    private static MyGuiHighlightTexture NativeIcon(string texture, float pixels)
+    internal static MyGuiHighlightTexture NativeIcon(string texture, float pixels)
     {
         var size = new Vector2(pixels);
         return new MyGuiHighlightTexture

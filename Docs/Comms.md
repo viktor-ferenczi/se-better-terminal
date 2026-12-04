@@ -7,14 +7,89 @@ and private chat delivery.
 
 ![Enhanced Comms](Comms.png "Enhanced Comms")
 
-The game's **Chat Screen** binding opens enhanced Comms. **Shift+Enter**
-opens the stock HUD chat by default. With **Open direct messages with
+Open **Terminal → Comms** for the full view. With **Open direct messages with
 Interact** enabled, a reachable player gets the game's yellow interaction
 outline. Press the game's Interact binding to open their private conversation.
-Comms settings choose the opening view, send shortcut, transcript
-layout, GPS sharing and local history. Enter is the send default for fresh
-settings. If you used standalone Better Chat, disable that plugin and keep
+Comms settings choose the full view's opening conversation, transcript layout,
+GPS sharing, local history and the send shortcut. Enter is the send default for
+fresh settings. If you used standalone Better Chat, disable that plugin and keep
 your existing chat settings and history.
+
+## Side Chat
+
+Side Chat stays on the gameplay HUD and shows the most recently selected public
+channel. Outside compose mode the buttons show only while a whisper
+or a tab other than the selected one has unread messages. Its transcript covers the stock HUD chat at the same size, with the
+channel buttons in a row above it. Use the game's **Chat Screen** binding to
+enter compose mode. Hold **Ctrl** with that binding to open
+**Terminal → Comms** directly on the current conversation. With
+**Better Quick Chat** off and **Better Comms** on, Ctrl with that binding
+still opens **Terminal → Comms**, and the binding alone opens the stock chat.
+Hover over **Global**, **Faction** and **Nearby** for their names and status.
+A cyan border marks a channel tab with unread messages, unless it is the
+selected tab, whose messages are already on screen. The border clears after
+those rows are visible in the focused composer. The passive HUD leaves them
+unread.
+Press **Enter** or click the paper plane to send. In the Side Chat composer,
+**Shift+Enter** inserts a line break and **Ctrl+Enter** opens **Terminal → Comms**.
+**Ctrl+PageUp** and **Ctrl+PageDown** cycle the channel tabs only and wrap at the
+ends. From a Direct conversation, cycling starts from the last public tab.
+The editor shows the line at the caret and keeps the full draft with its
+conversation. Up and Down move between draft lines. Escape returns
+input to gameplay and hides the editor and Send button. So does a successful
+send to Global, Faction or Nearby. After a whisper to one player the composer
+stays open on that conversation until Escape. A yellow border marks the
+selected tab.
+From gameplay, **Shift+Enter** still opens the stock HUD chat by default,
+including Keen's chat commands.
+
+Players appear beside the gray divider, up to seven: the senders of unread
+whispers and everyone a Nearby message would reach. Tiles keep the order they
+appeared in, so a new whisper never moves them. Each tile uses the player's
+avatar or initials. Select one to read and reply. A cyan border around a
+tile marks unread whispers. It goes away once all pending messages
+from that sender have been displayed in a focused transcript, and a sender
+who is out of Nearby range then leaves the strip. A fresh whisper can bring
+them back. **Tab** and **Shift+Tab** step through the channel tabs and the
+listed players, and wrap at the ends.
+A different sender's arrival preserves the active recipient and draft. The
+recipient stays named above the composer, where a status message replaces
+it while there is one. Leaving compose mode saves the
+recipient and draft for the next visit.
+
+Enable **Quick Reply** in Better Terminal settings to open a
+private reply with **Chat Screen**. At each opening Side Chat selects the most
+recent still-online player who sent you a Global, Faction or Private message
+in the current session. If none is eligible, it opens with no recipient and
+waits for you to select a channel or pending whisper. Incoming chat leaves an
+open composer on its current recipient and preserves drafts per conversation.
+With the option off, **Chat Screen** starts on Global in a fresh session and
+reopens the last Side Chat conversation during that session.
+While whispers are unread, **Chat Screen** opens on the sender of the latest
+one instead, with either setting.
+
+Open **Terminal → Comms** for complete conversations and unread senders beyond
+the quick slots.
+
+### Nearby delivery
+
+Quick Chat whispers reach players within 200 m of your controlled entity and
+players in radio contact with your character, through antennas and relays.
+Nearby submits one native Private whisper to each of them when you press
+Enter, and the player tiles list the same people. A direct whisper to someone
+outside that reach is refused in Quick Chat; reply from **Terminal → Comms**,
+where anyone online can be whispered, as in the stock game. Reach is judged
+from what your client knows. Player positions may be missing or delayed by
+replication, and a player without a usable position counts only through
+radio contact. If nobody qualifies, the draft
+stays in the composer with an explanation.
+
+Recipients see an ordinary whisper from you in stock chat, and replies come
+back as Direct whispers. Nearby shows one local row per submitted batch. Each
+recipient's native echo stays in its own Private conversation. The game
+handles mutes, blocks, cross-service permissions and server anti-spam, so some
+whispers in a batch may be filtered. The client gets no delivery confirmation
+and leaves any retry to the player.
 
 ## GPS sharing
 
@@ -36,9 +111,30 @@ faction can be wide enough that not every member should know your coordinates,
 like a public faction all players of a server join. Private conversations are
 never restricted.
 
-The rules also apply to messages sent from the stock HUD chat.
+Side Chat and the stock chat surfaces use the same Global policy while
+**Better Comms** is on. Side Chat can send Global normally when
+that switch is off. Faction retains its own policy while either enhanced
+surface is active. Private and Nearby whispers use the game's native Private
+route.
 
-Uncheck **Enhanced Comms** in Better Terminal settings to restore stock
-Comms and its native shortcuts. This also pauses the enhanced chat's local
-history tracking. Existing transcript files remain available if you re-enable
-the feature.
+In Better Terminal settings, the **Chat** section has separate switches for
+**Better Comms** and **Better Quick Chat**. Turning either one off restores
+the corresponding stock screen. Local history tracking pauses when both are
+off. Existing transcript files remain available after re-enabling either
+surface. With **Quick Whisper** on, Interact while looking at a reachable
+player opens their private draft in Better Quick Chat. Ctrl+Interact opens
+Terminal → Comms with that player selected when available in its roster.
+When Better Quick Chat is off, either binding opens Better Comms if enabled.
+With both surfaces off or without a reachable player, Interact works as usual.
+
+The Side Chat backdrop is fixed at 10%, the previous default. It shows only
+in compose mode, from the strip to the bottom of the compose row. The closed
+panel has no backdrop, like the stock chat, and relies on shadowed text. The text and icon foregrounds draw at their normal opacity
+once the screen transition settles. The channel button backgrounds and
+composer use the game's HUD background opacity, with the composer's native
+textbox textures.
+
+Keen's stock transcript has no backdrop and uses shadowed text. Its fade
+starts after ten seconds without an update. Keeping stock compose open refreshes
+that timer, and its textbox draws the native texture at the screen's
+transition alpha. Side Chat leaves the passive transcript visible.

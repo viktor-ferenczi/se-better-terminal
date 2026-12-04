@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using Sandbox.Game.Gui;
 using Sandbox.Game.Screens.Helpers;
+using Sandbox.Game.World;
 using Sandbox.Graphics.GUI;
 using VRage;
 using VRage.Game;
@@ -668,6 +669,21 @@ internal sealed partial class CommsPage
         draftError = null;
         author = "";
         BuildConversationPage(true);
+    }
+
+    internal void SelectStockWhisper(long recipient)
+    {
+        var players = stock
+            .OfType<MyGuiControlListbox>()
+            .FirstOrDefault(control => control.Name == "PlayerListbox");
+        var item = players?.Items.FirstOrDefault(candidate =>
+            candidate.UserData is MyIdentity identity && identity.IdentityId == recipient
+        );
+        if (item != null)
+        {
+            players.SelectSingleItem(item);
+            players.ScrollToFirstSelection();
+        }
     }
 
     private void ToggleSearch()

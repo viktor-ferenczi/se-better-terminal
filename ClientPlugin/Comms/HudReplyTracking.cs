@@ -75,7 +75,7 @@ internal static class HudReplyTracking
             var state = CommsFeature.State;
             if (
                 !submittingShortcut
-                || !CommsFeature.Enabled
+                || !CommsFeature.SideChatEnabled
                 || chat == null
                 || !state.CanSend(chat.CurrentChannel, chat.CurrentTarget)
             )
@@ -109,7 +109,7 @@ internal static class HudReplyTracking
         )
         {
             if (
-                !CommsFeature.Enabled
+                !CommsFeature.SideChatEnabled
                 || __instance.Timestamp == __state
                 || MySession.Static == null
             )
@@ -130,7 +130,7 @@ internal static class HudReplyTracking
     {
         private static void Postfix(MyHudChat __instance)
         {
-            if (CommsFeature.Enabled)
+            if (CommsFeature.SideChatEnabled)
                 CommsFeature.State.TrackHudItem(
                     __instance.Messages.LastOrDefault(),
                     ChatChannel.GlobalScripted,
@@ -180,7 +180,7 @@ internal static class HudReplyTracking
         private static void BeginLayout(MyHudControlChat control)
         {
             control.Clear();
-            if (!CommsFeature.Enabled)
+            if (!CommsFeature.SideChatEnabled)
             {
                 Layouts.Remove(control);
                 return;
@@ -192,7 +192,7 @@ internal static class HudReplyTracking
 
         private static void FinishLine(MyHudControlChat control)
         {
-            if (CommsFeature.Enabled)
+            if (CommsFeature.SideChatEnabled)
                 Layouts.GetValue(control, _ => new Layout()).Bottoms.Add(control.TextSize.Y);
             control.AppendLine();
         }

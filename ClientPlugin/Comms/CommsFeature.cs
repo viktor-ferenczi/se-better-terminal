@@ -7,7 +7,9 @@ using HarmonyLib;
 using Sandbox;
 using Sandbox.Game;
 using Sandbox.Game.Entities;
+using Sandbox.Game.Entities.Character;
 using Sandbox.Game.Gui;
+using Sandbox.Game.GUI.HudViewers;
 using Sandbox.Game.World;
 using Sandbox.Graphics.GUI;
 using VRage.Game.ModAPI;
@@ -20,8 +22,11 @@ namespace ClientPlugin.Comms;
 internal static partial class CommsFeature
 {
     private static bool wasEnabled;
+    private static SideChatScreen passiveSideChat;
     internal static ChatState State { get; private set; }
-    internal static bool Enabled => State != null && Config.Current.EnableEnhancedComms;
+    internal static bool TerminalEnabled => State != null && Config.Current.EnableTerminalComms;
+    internal static bool SideChatEnabled => State != null && Config.Current.EnableSideChat;
+    private static bool Enabled => TerminalEnabled || SideChatEnabled;
     internal static string ChatBindingLabel =>
         MyInput
             .Static.GetGameControl(MyControlsSpace.CHAT_SCREEN)
@@ -29,7 +34,10 @@ internal static partial class CommsFeature
             .ToString()
         ?? "Unbound";
 
-    internal static void Initialize() => State = new ChatState();
+    internal static void Initialize()
+    {
+        State = new ChatState();
+    }
 
     internal static void Update()
     {
@@ -40,6 +48,9 @@ internal static partial class CommsFeature
             State.Suspend();
         else
             State?.ReleaseRetiredAvatars();
+
+        if (passiveSideChat != null && (!SideChatEnabled || !passiveSideChat.IsCurrentSession))
+            passiveSideChat = null;
         wasEnabled = enabled;
         PlayerInteract.UpdateHighlight();
     }
@@ -47,6 +58,7 @@ internal static partial class CommsFeature
     internal static void Shutdown()
     {
         PlayerInteract.ClearHighlight();
+        passiveSideChat = null;
         State?.Suspend();
         State = null;
         wasEnabled = false;
@@ -74,7 +86,8 @@ internal static partial class CommsFeature
         {
             if (TerminalPage.Pages.TryGetValue(__instance, out var page))
                 page.OnTabChanged(
-                    Enabled && ___m_terminalTabs.SelectedPage == (int)MyTerminalPageEnum.Comms
+                    TerminalEnabled
+                        && ___m_terminalTabs.SelectedPage == (int)MyTerminalPageEnum.Comms
                 );
         }
     }
@@ -90,7 +103,7 @@ internal static partial class CommsFeature
             if (!TerminalPage.Pages.TryGetValue(__instance, out var page))
                 return true;
             page.OnTabChanged(
-                Enabled && ___m_terminalTabs.SelectedPage == (int)MyTerminalPageEnum.Comms
+                TerminalEnabled && ___m_terminalTabs.SelectedPage == (int)MyTerminalPageEnum.Comms
             );
             return !page.HandleInput();
         }
@@ -103,7 +116,11 @@ internal static partial class CommsFeature
     {
         private static bool Prefix(MyGuiScreenGamePlay __instance)
         {
-            if (MyScreenManager.GetScreenWithFocus() != __instance || !CanOpenChat())
+            if (
+                !SideChatEnabled
+                || MyScreenManager.GetScreenWithFocus() != __instance
+                || !CanOpenChat()
+            )
                 return true;
 
             var input = MyInput.Static;
@@ -187,14 +204,27 @@ internal static partial class CommsFeature
             bool useXinput
         )
         {
-            if (!Enabled)
-                return MyControllerHelper.IsControl(
+            if (!SideChatEnabled)
+            {
+                var pressed = MyControllerHelper.IsControl(
                     context,
                     binding,
                     type,
                     joystickOnly,
                     useXinput
                 );
+                // Without Quick Chat, Ctrl with the chat key still opens Better Comms.
+                if (
+                    !pressed
+                    || !TerminalEnabled
+                    || !MyInput.Static.IsAnyCtrlKeyPressed()
+                    || !(MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay)
+                    || !CanOpenChat()
+                )
+                    return pressed;
+                OpenTerminalComms(MySession.Static.LocalCharacter, null, 0);
+                return false;
+            }
 
             if (
                 !(MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay)
@@ -212,24 +242,113 @@ internal static partial class CommsFeature
             )
                 return false;
 
-            var session = MySession.Static;
-            MyGuiScreenTerminal.Show(
-                MyTerminalPageEnum.Comms,
-                session.LocalCharacter,
-                session.ControlledEntity.Entity
-            );
-            return !MyGuiScreenTerminal.IsOpen;
+            // Ctrl with the chat key goes straight to the full Comms screen.
+            if (MyInput.Static.IsAnyCtrlKeyPressed())
+            {
+                var (audience, target) = State.SideChat.Selection;
+                OpenTerminalComms(
+                    MySession.Static.LocalCharacter,
+                    SideChatScreen.GameChannel(audience),
+                    target
+                );
+                return false;
+            }
+
+            OpenSideChat();
+            return false;
         }
     }
 
+    private static void OpenSideChat(long directTarget = 0)
+    {
+        State.Update(forceHistory: true);
+        if (directTarget != 0)
+        {
+            State.SideChat.SelectDirect(directTarget, State.PlayerName(directTarget));
+            State.Visit(ChatChannel.Private, directTarget);
+        }
+        // Unread whispers come first: open on the latest one.
+        else if (State.LatestUnreadWhisper() is var sender and not 0)
+        {
+            State.SideChat.SelectDirect(sender, State.PlayerName(sender));
+            State.Visit(ChatChannel.Private, sender);
+        }
+        else if (Config.Current.SideChatReplyToLatest)
+            State.OpenLatestSideReply();
+        MyGuiSandbox.AddScreen(new SideChatScreen(State));
+    }
+
+    internal static bool PassiveSideChatVisible =>
+        SideChatEnabled
+        && State.OwnIdentity != 0
+        && MySession.Static?.LocalCharacter != null
+        && MyHud.IsVisible
+        && !MyHud.MinimalHud
+        && !MyHud.CutsceneHud
+        && MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay
+        && !MyScreenManager.ExistsScreenOfType(typeof(SideChatScreen));
+
+    [HarmonyPatch(typeof(MyGuiScreenHudSpace), nameof(MyGuiScreenHudSpace.Draw))]
+    private static class PassiveSideChatView
+    {
+        private static void Postfix(bool __result)
+        {
+            if (!__result || !PassiveSideChatVisible)
+                return;
+            passiveSideChat ??= new SideChatScreen(State, composing: false);
+            passiveSideChat.DrawPassive();
+        }
+    }
+
+    [HarmonyPatch(typeof(MyHudControlChat), nameof(MyHudControlChat.Draw))]
+    private static class SideChatBackdrop
+    {
+        // Keep Keen's rendering for the stock quick-chat screen and whenever
+        // neither Side Chat presentation owns the HUD.
+        private static bool Prefix() =>
+            !SideChatEnabled
+            || (
+                !PassiveSideChatVisible
+                && !MyScreenManager.ExistsScreenOfType(typeof(SideChatScreen))
+            );
+    }
+
     private static bool CanOpenChat() =>
-        Enabled
-        && !MyGuiScreenTerminal.IsOpen
+        !MyGuiScreenTerminal.IsOpen
         && !MyGuiScreenGamePlay.DisableInput
         && !MySandboxGame.IsPaused
         && !VRage.Profiler.MyRenderProfiler.ProfilerVisible
         && MySession.Static?.LocalCharacter != null
         && MySession.Static.ControlledEntity != null;
+
+    internal static bool OpenTerminalComms(
+        MyCharacter character,
+        ChatChannel? channel,
+        long target,
+        bool selectStockWhisper = false
+    )
+    {
+        if (character == null)
+            return false;
+        MyGuiScreenTerminal.Show(MyTerminalPageEnum.Comms, character, character);
+        if (
+            MyGuiScreenGamePlay.ActiveGameplayScreen is not MyGuiScreenTerminal terminal
+            || MyGuiScreenTerminal.GetCurrentScreen() != MyTerminalPageEnum.Comms
+        )
+            return false;
+        if (TerminalPage.Pages.TryGetValue(terminal, out var page))
+        {
+            if (
+                TerminalEnabled
+                && channel is { } audience
+                && (audience != ChatChannel.Private || target != 0)
+            )
+                page.Select(audience, target);
+            else if (!TerminalEnabled && selectStockWhisper)
+                page.SelectStockWhisper(target);
+        }
+        return true;
+    }
 
     // Set while a send the player confirmed runs the original method again.
     private static bool gpsConfirmed;
@@ -263,7 +382,7 @@ internal static partial class CommsFeature
                 return true;
 
             var text = ___m_chatbox.Text;
-            switch (State.GpsRule(channel, text).Rule)
+            switch (State.GpsRule(channel, text, protectGlobalGps: TerminalEnabled).Rule)
             {
                 case GpsSharing.Allow:
                     return true;
@@ -313,7 +432,12 @@ internal static partial class CommsFeature
             var gps =
                 chat == null || gpsConfirmed
                     ? (Rule: GpsSharing.Allow, Channel: ChatChannel.Global)
-                    : State.GpsRule(chat.CurrentChannel, __0.Text, chatCommands: true);
+                    : State.GpsRule(
+                        chat.CurrentChannel,
+                        __0.Text,
+                        chatCommands: true,
+                        protectGlobalGps: TerminalEnabled
+                    );
             switch (gps.Rule)
             {
                 case GpsSharing.Allow:
