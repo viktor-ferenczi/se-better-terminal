@@ -65,3 +65,18 @@ faction.
 ```sh
 SE_REMOTE_URL=http://127.0.0.1:PORT python3 Tests/InGame/gps_rig.py --evidence evidence
 ```
+
+The crash replays of SE-2176 need one Better Terminal client with an offline
+world open that has a cargo container, and Enhanced Comms on. Load the
+`CrashProbe` folder as a dev folder plugin next to Better Terminal and start
+the game with `CRASHPROBE_DIR` set to an empty folder. The probe replays a
+click below the last row of the Comms roster, Open Inventory from the block
+context menu while the inventory controller's type buttons are not all there,
+and a block search on a Control Panel that has already closed, the call
+`/bt organize` set off after a block had left the grid. The last one crashes
+a client without the fix, so it runs last. It also checks that the block
+search of an open Control Panel still filters the list.
+
+```sh
+SE_REMOTE_URL=http://127.0.0.1:PORT python3 Tests/InGame/crash_rig.py --probe-dir "$CRASHPROBE_DIR"
+```

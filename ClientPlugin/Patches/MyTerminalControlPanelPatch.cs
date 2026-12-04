@@ -152,9 +152,15 @@ namespace ClientPlugin.Patches
             typeof(string),
             typeof(bool)
         )]
-        private static bool blockSearch_TextChangedPrefix(string text, bool scrollToTop)
+        private static bool blockSearch_TextChangedPrefix(
+            MyTerminalControlPanel __instance,
+            string text,
+            bool scrollToTop
+        )
         {
-            if (!Config.Current.EnableBlockFilter)
+            // A closed panel still gets this call from blocks it did not unsubscribe from,
+            // like the ones that left the grid while the terminal was open
+            if (!Config.Current.EnableBlockFilter || logic?.ControlPanel != __instance)
                 return true;
 
             logic.blockSearch_TextChanged(text, scrollToTop);

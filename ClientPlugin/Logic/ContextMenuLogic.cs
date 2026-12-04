@@ -651,11 +651,10 @@ namespace ClientPlugin.Logic
 
             // Switch the right inventory panel to Grid mode (connected inventories)
             // so the block's inventory is actually shown instead of the character inventory
-            var controller = MyGuiScreenTerminal.m_instance?.m_controllerInventory;
-            if (controller != null)
-            {
-                controller.m_rightTypeGroup.SelectedIndex = 1;
-            }
+            // Only with both buttons there: the inventory controller's Close() empties the group
+            var group = MyGuiScreenTerminal.m_instance?.m_controllerInventory?.m_rightTypeGroup;
+            if (group?.Count > 1)
+                group.SelectedIndex = 1;
         }
 
         private void ToggleUseInventory(IMyTerminalBlock block)
