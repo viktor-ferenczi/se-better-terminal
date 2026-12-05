@@ -8,7 +8,9 @@ using VRage.Utils;
 namespace ClientPlugin.Logic
 {
     // Page Up and Page Down scroll the list, table, text or panel under the mouse
-    // by one page, the same control the mouse wheel scrolls (DIS-0134)
+    // by one page, the same control the mouse wheel scrolls (DIS-0134). That
+    // includes the block properties of the Control Panel and the inventory
+    // panes, which are MyGuiControlLists.
     public static class PageScrollLogic
     {
         private static readonly AccessTools.FieldRef<
@@ -35,7 +37,7 @@ namespace ClientPlugin.Logic
         }
 
         // The scrollbar of the innermost visible control under the mouse that can scroll
-        public static MyVScrollbar FindScrollbarUnderMouse(IEnumerable<MyGuiControlBase> controls)
+        public static MyScrollbar FindScrollbarUnderMouse(IEnumerable<MyGuiControlBase> controls)
         {
             foreach (var control in controls)
             {
@@ -73,7 +75,7 @@ namespace ClientPlugin.Logic
                 : elements;
         }
 
-        private static MyVScrollbar ScrollbarOf(MyGuiControlBase control)
+        private static MyScrollbar ScrollbarOf(MyGuiControlBase control)
         {
             switch (control)
             {
@@ -85,6 +87,8 @@ namespace ClientPlugin.Logic
                     return text.ScrollbarV;
                 case MyGuiControlScrollablePanel panel:
                     return PanelScrollbar(panel);
+                case MyGuiControlList list:
+                    return list.GetScrollBar();
                 default:
                     return null;
             }
