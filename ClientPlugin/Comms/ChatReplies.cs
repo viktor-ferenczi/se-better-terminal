@@ -32,7 +32,16 @@ internal sealed partial class ChatState
     // Game time since the last message or the last use of Side Chat, for the HUD fade.
     internal int IdleMilliseconds => MySandboxGame.TotalGamePlayTimeInMilliseconds - lastActivity;
 
-    internal void Touch() => lastActivity = MySandboxGame.TotalGamePlayTimeInMilliseconds;
+    // Escape hides the HUD transcript until the next message or use of Side Chat.
+    internal bool TranscriptHidden { get; private set; }
+
+    internal void HideTranscript() => TranscriptHidden = true;
+
+    internal void Touch()
+    {
+        lastActivity = MySandboxGame.TotalGamePlayTimeInMilliseconds;
+        TranscriptHidden = false;
+    }
 
     // Called for every message the game adds to the HUD chat, on any thread.
     internal static void QueueHud(string author, string text)

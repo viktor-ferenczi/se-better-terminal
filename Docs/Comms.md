@@ -37,10 +37,10 @@ ends. From a Direct conversation, cycling starts from the last public tab.
 The editor shows the line at the caret and keeps the full draft with its
 conversation. Up and Down recall the last 20 messages and commands sent from
 Side Chat, as in the stock chat. In a draft of several lines they move between
-its lines first. Escape returns
-input to gameplay and hides the editor and Send button. After a send the
-composer stays open on the same tab, ready for the next message, until
-Escape. A yellow border marks the selected tab.
+its lines first. After a send the composer stays open on the same tab, ready
+for the next message. Enter on an empty input returns to gameplay and leaves
+the messages up until they fade. Escape returns to gameplay and hides them
+until the next message. A yellow border marks the selected tab.
 From gameplay, **Shift+Enter** still opens the stock HUD chat by default,
 including Keen's chat commands.
 Mods see the open composer as the chat input, like the stock chat: Text HUD

@@ -87,6 +87,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private Action pending;
     private string sendError;
     private float fade = 1f;
+    private bool escaped;
 
     // The open composer, for mods that ask whether the chat input is open.
     private static SideChatScreen composer;
@@ -235,7 +236,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         }
         if (!base.Update(hasFocus))
             return false;
-        if (composing)
+        if (composing && !escaped)
             state.Touch();
         if (hasFocus)
         {
@@ -252,6 +253,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var input = MyInput.Static;
         var shift = input.IsAnyShiftKeyPressed();
         var control = input.IsAnyCtrlKeyPressed();
+        // Escape leaves the chat and hides it; Enter on an empty input leaves
+        // it up until it fades, like the stock HUD chat.
+        if (input.IsNewKeyPressed(MyKeys.Escape))
+            escaped = true;
         if (!receivedFocusInThisUpdate && !draft.IsImeActive && !input.IsAnyAltKeyPressed())
         {
             if (!control && input.IsNewKeyPressed(MyKeys.Tab))
@@ -400,6 +405,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     {
         if (!base.CloseScreen(isUnloading))
             return false;
+        if (escaped)
+            state.HideTranscript();
         if (composing)
         {
             draft.Visible = false;
@@ -444,7 +451,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         // strip would not reach a panel that is drawn without being updated.
         // Like the stock HUD chat, the closed panel has no backdrop, and
         // the transcript fades out a while after the last message.
-        fade = HudFade.Next(fade, state.IdleMilliseconds, MyHudControlChat.FADE_OUT_TIME);
+        fade = state.TranscriptHidden
+            ? 0f
+            : HudFade.Next(fade, state.IdleMilliseconds, MyHudControlChat.FADE_OUT_TIME);
         var strip =
             quick.Any(slot => slot.Unread) || channelButtons.Any(tab => tab.HasUnreadBorder);
         if (strip)

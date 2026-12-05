@@ -15,8 +15,9 @@ Checks, by the support ticket they cover:
 - Server (Magnetar) and mod (MessageEntered) commands work from Nearby and a
   whisper conversation and answer there, not in Global.
 - A whisper conversation shows no unrelated server or mod message.
-- DIS-0130: the HUD transcript fades out after the (shortened) fade-out time
-  and comes back with a new message.
+- DIS-0130: after Enter on an empty input the HUD transcript stays up, fades
+  out after the (shortened) fade-out time and comes back with a new message.
+  Escape hides it at once.
 
 Environment: RIG_ROOT (scratch folder), RIG_SRC (holds remote/ and dt/),
 RIG_BT (the Better Terminal working copy), RIG_SLOT, RIG_NEW_INSTANCE
@@ -483,6 +484,11 @@ class Chat:
         self.api.key("Escape")
         wait_probe("screen", lambda s: s == "MyGuiScreenGamePlay", timeout=5)
 
+    def leave(self) -> None:
+        """Enter on the empty input."""
+        self.api.key("Enter")
+        wait_probe("screen", lambda s: s == "MyGuiScreenGamePlay", timeout=5)
+
     def send(self, text: str) -> str:
         """Sends the text and returns the screen open after the send."""
         self.api.type_text(text)
@@ -657,16 +663,23 @@ def run_checks(chat: Chat) -> None:
         )
     if chat.bt:
         command_checks(chat)
-    chat.close()
 
     # DIS-0130
+    chat.leave()
     started = time.monotonic()
+    value = probe("fade")
+    check(
+        "Enter on an empty input leaves the transcript up",
+        value in ("1", "1.0"),
+        f"alpha {value}",
+    )
     chat.shot("3-closed")
     value = wait_probe("fade", lambda v: v in ("0", "0.0"), timeout=15)
+    elapsed = time.monotonic() - started
     check(
         "the HUD transcript fades out",
-        value in ("0", "0.0"),
-        f"alpha {value} after {time.monotonic() - started:.1f} s",
+        value in ("0", "0.0") and elapsed > 2,
+        f"alpha {value} after {elapsed:.1f} s",
     )
     chat.shot("4-faded")
     probe(f"show GV Sorter|{HUD_MESSAGE} again")
@@ -677,6 +690,15 @@ def run_checks(chat: Chat) -> None:
         f"alpha {value}",
     )
     chat.shot("5-new-message")
+    if chat.bt:
+        chat.open()
+        chat.close()
+        value = wait_probe("fade", lambda v: v in ("0", "0.0"), timeout=1)
+        check(
+            "Escape hides the transcript at once",
+            value in ("0", "0.0"),
+            f"alpha {value}",
+        )
 
 
 def main() -> int:
