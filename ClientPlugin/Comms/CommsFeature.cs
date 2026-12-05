@@ -441,6 +441,8 @@ internal static partial class CommsFeature
             switch (gps.Rule)
             {
                 case GpsSharing.Allow:
+                    if (chat != null)
+                        State.NoteCommand(chat.CurrentChannel, chat.CurrentTarget, __0.Text);
                     __state = HudReplyTracking.BeginSubmit(__instance);
                     return true;
                 case GpsSharing.Deny:

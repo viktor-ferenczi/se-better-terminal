@@ -366,6 +366,12 @@ internal sealed class CommsDraft : MyGuiControlMultilineEditableText
     protected override void DrawBackground(float transitionAlpha) =>
         base.DrawBackground(transitionAlpha * (hudBackgroundOpacity ?? 1f));
 
+    internal int Caret
+    {
+        get => CarriagePositionIndex;
+        set => CarriagePositionIndex = value;
+    }
+
     private static class HudTextbox
     {
         private static readonly MyGuiControlTextbox.StyleDefinition Style =

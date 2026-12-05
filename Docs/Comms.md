@@ -35,13 +35,30 @@ Press **Enter** or click the paper plane to send. In the Side Chat composer,
 **Ctrl+PageUp** and **Ctrl+PageDown** cycle the channel tabs only and wrap at the
 ends. From a Direct conversation, cycling starts from the last public tab.
 The editor shows the line at the caret and keeps the full draft with its
-conversation. Up and Down move between draft lines. Escape returns
-input to gameplay and hides the editor and Send button. So does a successful
-send to Global, Faction or Nearby. After a whisper to one player the composer
-stays open on that conversation until Escape. A yellow border marks the
-selected tab.
+conversation. Up and Down recall the last 20 messages and commands sent from
+Side Chat, as in the stock chat. In a draft of several lines they move between
+its lines first. After a send the composer stays open on the same tab, ready
+for the next message. Enter on an empty input returns to gameplay and leaves
+the messages up until they fade. Escape returns to gameplay and hides them
+until the next message. A yellow border marks the selected tab.
 From gameplay, **Shift+Enter** still opens the stock HUD chat by default,
 including Keen's chat commands.
+Mods see the open composer as the chat input, like the stock chat: Text HUD
+API's mod menu opens with **F2**, and mod key bindings stay quiet while you type.
+
+Side Chat shows everything the stock HUD chat would: messages from the server,
+mods, scripts and the game itself appear in Global, Faction and Nearby, and
+they never count as unread. Whispers show only the conversation and the
+replies to commands sent from it. A reply to a command you sent (one that starts with `!` or `/`) shows
+right below the command, in the conversation you sent it to, instead. Servers
+do not mark their replies, so Side Chat takes any such message that arrives
+within 10 seconds of your latest command as its reply. The same replies appear
+below the command in **Terminal → Comms**, where the other server messages stay
+in Global.
+
+Commands work in every Side Chat tab. Mods see them first, as in the stock
+chat. A command sent from Nearby or a whisper goes to the server alone, never
+to the other players, so it also works when nobody is in range.
 
 Players appear beside the gray divider, up to seven: the senders of unread
 whispers and everyone a Nearby message would reach. Tiles keep the order they
@@ -137,4 +154,6 @@ textbox textures.
 Keen's stock transcript has no backdrop and uses shadowed text. Its fade
 starts after ten seconds without an update. Keeping stock compose open refreshes
 that timer, and its textbox draws the native texture at the screen's
-transition alpha. Side Chat leaves the passive transcript visible.
+transition alpha. The passive Side Chat transcript fades the same way, after the
+same time without a message or use of the composer. The buttons that mark
+unread messages stay.

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using Sandbox;
 using Sandbox.Game.Gui;
+using Sandbox.Game.GUI.HudViewers;
 using Sandbox.Game.World;
 using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
@@ -22,6 +23,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private const float HistoryHeight = 0.28f / Y;
     private const float Margin = 8;
     private const float ContentWidth = Width - 2 * Margin;
+
+    // Labels start their glyphs this far right of their position: the font's side bearing.
+    private const float TextLeft = Margin - 2;
     private const float HistoryWidth = ContentWidth - 14;
     private const float ButtonTop = 3;
     private const float HistoryTop = 44;
@@ -82,6 +86,13 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private bool canSubmit;
     private Action pending;
     private string sendError;
+    private float fade = 1f;
+    private bool escaped;
+
+    // The open composer, for mods that ask whether the chat input is open.
+    private static SideChatScreen composer;
+
+    internal static bool ComposerVisible => composer?.draft.Visible == true;
 
     private (SideChatAudience Audience, long Target) Selection =>
         composing ? session.Selection : session.PublicSelection;
@@ -139,7 +150,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         if (!composing)
             return;
 
-        recipient = panel.Label("", 0, HistoryBottom - StatusHeight, Width, 0.65f, "White");
+        recipient = panel.Label(
+            "",
+            TextLeft,
+            HistoryBottom - StatusHeight,
+            ContentWidth,
+            0.65f,
+            "White"
+        );
         recipient.Name = "BetterSideChatRecipient";
         // Convert the vertical layout units to the same physical size horizontally.
         var guiPixels = MyGuiManager.GetScreenSizeFromNormalizedSize(Vector2.One);
@@ -162,6 +180,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         {
             if (changingDraft)
                 return;
+            state.SentInputs.Edited();
             session.SaveDraft(Selection, box.Text.ToString());
             sendError = null;
             UpdateComposer();
@@ -186,11 +205,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         shortcuts.AddToolTip("Previous Channel Tab: Ctrl+PageUp");
         shortcuts.AddToolTip("Next Channel Tab: Ctrl+PageDown");
         send.SetToolTip(shortcuts);
-        feedback = panel.Label("", 0, HistoryBottom - StatusHeight, Width, 0.62f);
+        feedback = panel.Label("", TextLeft, HistoryBottom - StatusHeight, ContentWidth, 0.62f);
         feedback.Name = "BetterSideChatFeedback";
 
         Refresh();
         FocusedControl = draft.Enabled ? draft : null;
+        composer = this;
+        // Keeps the stock HUD chat's idle time at zero while the input is open.
+        MyHud.Chat.ChatOpened();
     }
 
     private static Vector2 GetPanelPosition()
@@ -214,6 +236,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         }
         if (!base.Update(hasFocus))
             return false;
+        if (composing && !escaped)
+            state.Touch();
         if (hasFocus)
         {
             var action = pending;
@@ -229,6 +253,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var input = MyInput.Static;
         var shift = input.IsAnyShiftKeyPressed();
         var control = input.IsAnyCtrlKeyPressed();
+        // Escape leaves the chat and hides it; Enter on an empty input leaves
+        // it up until it fades, like the stock HUD chat.
+        if (input.IsNewKeyPressed(MyKeys.Escape))
+            escaped = true;
         if (!receivedFocusInThisUpdate && !draft.IsImeActive && !input.IsAnyAltKeyPressed())
         {
             if (!control && input.IsNewKeyPressed(MyKeys.Tab))
@@ -260,6 +288,15 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     return;
                 }
             }
+            var older = input.IsNewKeyPressed(MyKeys.Up);
+            if (
+                draft.HasFocus
+                && !control
+                && !shift
+                && (older || input.IsNewKeyPressed(MyKeys.Down))
+                && RecallSent(older)
+            )
+                return;
             if (draft.HasFocus && !control && input.IsNewKeyPressed(MyKeys.Enter))
             {
                 if (shift)
@@ -272,6 +309,27 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             }
         }
         base.HandleInput(receivedFocusInThisUpdate);
+    }
+
+    // Up and Down walk the sent messages like in the stock chat. In a message
+    // of several lines they move between its lines first.
+    private bool RecallSent(bool older)
+    {
+        var text = draft.Text.ToString();
+        var caret = Math.Min(draft.Caret, text.Length);
+        if ((older ? text.Substring(0, caret) : text.Substring(caret)).IndexOf('\n') >= 0)
+            return false;
+        var recalled = older ? state.SentInputs.Older(text) : state.SentInputs.Newer();
+        if (recalled == null)
+            return false;
+        changingDraft = true;
+        draft.Text = new StringBuilder(recalled);
+        draft.Caret = recalled.Length;
+        changingDraft = false;
+        session.SaveDraft(Selection, recalled);
+        sendError = null;
+        UpdateComposer();
+        return true;
     }
 
     private static float HudOpacity => MySandboxGame.Config.HUDBkOpacity;
@@ -347,6 +405,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     {
         if (!base.CloseScreen(isUnloading))
             return false;
+        if (escaped)
+            state.HideTranscript();
         if (composing)
         {
             draft.Visible = false;
@@ -355,6 +415,16 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             feedback.Visible = false;
         }
         return true;
+    }
+
+    protected override void OnClosed()
+    {
+        if (composer == this)
+        {
+            composer = null;
+            MyHud.Chat.ChatClosed();
+        }
+        base.OnClosed();
     }
 
     private void DrawBackdrop(float alpha)
@@ -379,13 +449,19 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         // Outside compose mode the strip shows only while a whisper or another tab is unread.
         // Draw the transcript alone otherwise: a visibility change on the
         // strip would not reach a panel that is drawn without being updated.
-        // Like the stock HUD chat, the closed panel has no backdrop.
+        // Like the stock HUD chat, the closed panel has no backdrop, and
+        // the transcript fades out a while after the last message.
+        fade = state.TranscriptHidden
+            ? 0f
+            : HudFade.Next(fade, state.IdleMilliseconds, MyHudControlChat.FADE_OUT_TIME);
         var strip =
             quick.Any(slot => slot.Unread) || channelButtons.Any(tab => tab.HasUnreadBorder);
         if (strip)
-            panel.Draw(1f, 1f);
-        else
-            history.Draw(1f, 1f);
+            foreach (var control in panel.Controls.GetVisibleControls())
+                if (control != history)
+                    control.Draw(1f, 1f);
+        if (fade > 0f)
+            history.Draw(fade, fade);
     }
 
     public override bool Draw()
@@ -585,10 +661,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         if (changedAudience || stateRevision != state.Revision)
         {
             var (audience, target) = selection;
-            var entries =
-                audience == SideChatAudience.Nearby
-                    ? state.Nearby
-                    : state.Conversation(GameChannel(audience).Value, target);
+            var entries = state.SideConversation(GameChannel(audience), target);
             var latest = entries.Reverse().Take(RecentLimit).Reverse().ToArray();
             if (scroll == null || changedAudience || !shown.SequenceEqual(latest))
                 BuildHistory(latest, stayAtEnd: changedAudience);
@@ -619,14 +692,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 entry.Sender != 0 && entry.Sender == state.OwnIdentity ? "You" : entry.Author;
             var body = new CommsPage.SelectableMessage(
                 entry,
-                HistoryWidth - 5,
+                HistoryWidth - 5 - Margin,
                 () => { },
                 "",
                 name + ": ",
                 CommsPage.AuthorColor(entry.Author ?? name),
                 lineHeight,
                 showTextShadow: true,
-                firstLineInset: authorStart * X
+                firstLineInset: (authorStart - Margin) * X
             );
             rows.Add((body, entry.Timestamp.ToLocalTime().ToString("HH:mm")));
         }
@@ -637,20 +710,27 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         rowBounds.Clear();
         foreach (var (body, time) in rows)
         {
-            content.Put(body, 0, y);
+            content.Put(body, Margin, y);
             rowBounds.Add((body.Entry, y * Y, y * Y + body.Size.Y));
             var clock = new InkCenteredLabel(
                 time,
                 0.57f,
                 new Color(154, 182, 197),
-                authorStart * X,
+                (authorStart - Margin - 4) * X,
                 body
             );
-            clock.PutAt(content, authorStart / 2, y + body.FirstLineInkCenter / Y);
+            // The time starts at the left edge of the buttons and the composer.
+            clock.PutAt(content, Margin + clock.Size.X / X / 2, y + body.FirstLineInkCenter / Y);
             y += body.Size.Y / Y;
         }
         if (composing && rows.Count == 0)
-            content.Label(EmptyText(), 0, viewHeight - 20, HistoryWidth - 20, 0.63f);
+            content.Label(
+                EmptyText(),
+                TextLeft,
+                viewHeight - 20,
+                HistoryWidth - 20 - Margin,
+                0.63f
+            );
 
         history.Controls.Clear();
         scroll = history.Scroll(content, 0, 0, Width - 8, viewHeight);
@@ -679,6 +759,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private string Unavailable()
     {
         var (audience, target) = Selection;
+        // Commands go to mods and the server, not to the conversation.
+        if (CommandReplies.IsCommand(session.Draft(Selection)))
+            return state.CanSend(ChatChannel.Global, 0) ? null : "Text chat is unavailable.";
         return audience switch
         {
             SideChatAudience.Direct when target == 0 =>
@@ -728,7 +811,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             recipient.Text = label;
             recipient.SetToolTip(label);
         }
-        draft.Enabled = unavailable == null;
+        // A command can be typed into a conversation that is out of reach.
+        draft.Enabled = state.CanSend(ChatChannel.Global, 0);
         canSubmit =
             unavailable == null
             && !blocked
@@ -765,26 +849,31 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         if (!CommsFeature.SideChatEnabled || state.SideChat != session || key != Selection)
             return;
         var channel = GameChannel(key.Audience);
-        var sent = channel.HasValue
-            ? state.Send(
-                channel.Value,
-                key.Target,
-                text,
-                out sendError,
-                chatCommands: false,
-                protectGlobalGps: CommsFeature.TerminalEnabled
-            )
+        var sent =
+            CommandReplies.IsCommand(text)
+                ? state.SendCommand(
+                    channel,
+                    key.Target,
+                    text,
+                    out sendError,
+                    protectGlobalGps: CommsFeature.TerminalEnabled
+                )
+            : channel.HasValue
+                ? state.Send(
+                    channel.Value,
+                    key.Target,
+                    text,
+                    out sendError,
+                    chatCommands: false,
+                    protectGlobalGps: CommsFeature.TerminalEnabled
+                )
             : state.SendNearby(text, out sendError);
         if (sent)
         {
+            state.SentInputs.Push(text);
             if (session.Draft(key) == text)
                 session.SaveDraft(key, "");
-            // A whisper is a conversation: stay on its tab until Escape.
-            if (key.Audience != SideChatAudience.Direct)
-            {
-                CloseScreen();
-                return;
-            }
+            // The composer stays open on the conversation until Escape.
             changingDraft = true;
             draft.Text = new StringBuilder();
             changingDraft = false;

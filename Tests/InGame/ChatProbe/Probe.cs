@@ -1,0 +1,254 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Sandbox.Game.Gui;
+using Sandbox.Game.GUI.HudViewers;
+using Sandbox.Game.World;
+using Sandbox.Graphics.GUI;
+using Sandbox.ModAPI;
+using VRage.Plugins;
+using VRage.Utils;
+
+namespace ChatProbe;
+
+// Test hook of chat_rig.py (SE-2259). It reads what the chat shows, with
+// Better Terminal's Side Chat or with the stock chat when Better Terminal is
+// not loaded. The rig writes a command into CHATPROBE_DIR/cmd, the probe
+// appends "<command> <value>" to CHATPROBE_DIR/out.
+//
+// setup             Shortens the HUD chat's fade-out time to 3 s and puts the
+//                   player into a faction of their own (waits for the server).
+// show AUTHOR|TEXT  Shows a message on the HUD only, as a mod does with
+//                   MyAPIGateway.Utilities.ShowMessage.
+// transcript        The texts of the open chat, oldest first, joined by " ¦ ".
+//                   Without an open Side Chat: the stock HUD chat's messages.
+// draft             The text in the open chat input.
+// chatentry         MyAPIGateway.Gui.ChatEntryVisible, which mods read.
+// fade              The alpha of the passive HUD transcript (1 = visible).
+// screen            The focused screen.
+// direct ID|NAME    Selects Side Chat's whisper conversation with identity ID,
+//                   which needs no player online.
+// global            Selects Side Chat's Global tab.
+//
+// From setup on, "!probe" sent from any chat is a mod command: the probe
+// takes it in MessageEntered and answers "probe answer" on the HUD.
+public class Probe : IPlugin
+{
+    private const BindingFlags All =
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+
+    private string dir;
+    private string command;
+    private int frame;
+
+    public void Init(object gameInstance) =>
+        dir = Environment.GetEnvironmentVariable("CHATPROBE_DIR");
+
+    public void Dispose() { }
+
+    public void Update()
+    {
+        if (dir == null || MySession.Static?.LocalCharacter == null)
+            return;
+
+        if (command == null)
+        {
+            var cmd = Path.Combine(dir, "cmd");
+            if (!File.Exists(cmd))
+                return;
+            command = File.ReadAllText(cmd).Trim();
+            File.Delete(cmd);
+            frame = 0;
+        }
+
+        string result;
+        try
+        {
+            result = Step(++frame);
+            if (result == null)
+                return;
+        }
+        catch (Exception e)
+        {
+            result = $"ERROR {e.GetType().Name}: {e.Message}";
+        }
+
+        var name = command.Split(' ')[0];
+        File.AppendAllText(Path.Combine(dir, "out"), $"{name} {result}\n");
+        MyLog.Default.WriteLine($"ChatProbe: {name} {result}");
+        command = null;
+    }
+
+    private string Step(int frame)
+    {
+        var name = command.Split(' ')[0];
+        var argument = command.Length > name.Length ? command.Substring(name.Length + 1) : "";
+        switch (name)
+        {
+            case "setup":
+                return Setup(frame);
+            case "show":
+                var parts = argument.Split(new[] { '|' }, 2);
+                MyAPIGateway.Utilities.ShowMessage(parts[0], parts[1]);
+                return "done";
+            case "transcript":
+                return string.Join(" ¦ ", Transcript());
+            case "draft":
+                return Draft() ?? "(no input)";
+            case "chatentry":
+                return MyAPIGateway.Gui.ChatEntryVisible.ToString();
+            case "fade":
+                return Fade();
+            case "screen":
+                return MyScreenManager.GetScreenWithFocus()?.GetFriendlyName() ?? "(none)";
+            case "direct":
+                var peer = argument.Split(new[] { '|' }, 2);
+                SideChatSession()
+                    .GetType()
+                    .GetMethod("SelectDirect", All)
+                    .Invoke(SideChatSession(), new object[] { long.Parse(peer[0]), peer[1] });
+                return "done";
+            case "global":
+                var select = SideChatSession().GetType().GetMethod("Select", All);
+                var audience = Enum.Parse(select.GetParameters()[0].ParameterType, "Global");
+                select.Invoke(SideChatSession(), new[] { audience, (object)0L });
+                return "done";
+        }
+        return "unknown command";
+    }
+
+    private static bool hooked;
+
+    private static void Entered(string text, ref bool sendToOthers)
+    {
+        if (text != "!probe")
+            return;
+        sendToOthers = false;
+        MyAPIGateway.Utilities.ShowMessage("Probe", "probe answer");
+    }
+
+    private static object SideChatSession()
+    {
+        var state = BetterTerminal("ClientPlugin.Comms.CommsFeature")
+            .GetProperty("State", All)
+            .GetValue(null);
+        return state.GetType().GetProperty("SideChat", All).GetValue(state);
+    }
+
+    private static string Setup(int frame)
+    {
+        if (!hooked)
+        {
+            MyAPIGateway.Utilities.MessageEntered += Entered;
+            hooked = true;
+        }
+        MyHudControlChat.FADE_OUT_TIME = 3000f;
+        var factions = MyAPIGateway.Session.Factions;
+        var player = MyAPIGateway.Session.Player.IdentityId;
+        if (factions.TryGetPlayerFaction(player) is { } faction)
+            return "faction " + faction.FactionId;
+        if (frame == 1)
+            factions.CreateFaction(player, "TST", "Chat Test", "", "");
+        return frame > 600 ? "FAIL no faction after 10 s" : null;
+    }
+
+    private static Type BetterTerminal(string name) =>
+        AppDomain
+            .CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType(name, false))
+            .FirstOrDefault(type => type != null);
+
+    private static object SideChat()
+    {
+        var type = BetterTerminal("ClientPlugin.Comms.SideChatScreen");
+        return type == null
+            ? null
+            : MyScreenManager.Screens.LastOrDefault(screen => type.IsInstanceOfType(screen));
+    }
+
+    private static IEnumerable<string> Transcript()
+    {
+        var side = SideChat();
+        if (side == null)
+            return MyHud.Chat.Messages.Select(message => message.Message).ToList();
+        var controls = Descendants(side).ToList();
+        var transcript = controls.FirstOrDefault(control =>
+            control.Name == "BetterSideChatTranscript"
+        );
+        return Descendants(transcript)
+            .Select(control => control.GetType().GetProperty("Entry", All)?.GetValue(control))
+            .Where(entry => entry != null)
+            .Select(entry => (string)entry.GetType().GetProperty("Text").GetValue(entry))
+            .ToList();
+    }
+
+    private static string Draft()
+    {
+        var side = SideChat();
+        if (side != null)
+            return Descendants(side)
+                .OfType<MyGuiControlMultilineText>()
+                .FirstOrDefault(control => control.Name == "BetterSideChatDraft")
+                ?.Text.ToString();
+        var chat = typeof(MyHudChat).Assembly.GetType("Sandbox.Game.Gui.MyGuiScreenChat");
+        var stock = chat.GetField("Static", All).GetValue(null);
+        return stock == null
+            ? null
+            : ((MyGuiControlTextbox)chat.GetProperty("ChatTextbox", All).GetValue(stock)).Text;
+    }
+
+    private static string Fade()
+    {
+        var feature = BetterTerminal("ClientPlugin.Comms.CommsFeature");
+        if (feature == null)
+            return typeof(MyHudControlChat)
+                .GetField("m_fadeOut", All)
+                .GetValue(MyHud.Chat.ChatControl)
+                .ToString();
+        var passive = feature.GetField("passiveSideChat", All).GetValue(null);
+        if (passive == null)
+            return "(no passive Side Chat)";
+        var fade = passive.GetType().GetField("fade", All);
+        return fade == null ? "(Side Chat does not fade)" : fade.GetValue(passive).ToString();
+    }
+
+    // A control can be reachable through more than one member: each one once, in order.
+    private static List<MyGuiControlBase> Descendants(object root)
+    {
+        var ordered = new List<MyGuiControlBase>();
+        if (root != null)
+            Collect(root, new HashSet<MyGuiControlBase>(), ordered);
+        return ordered;
+    }
+
+    private static void Collect(
+        object parent,
+        HashSet<MyGuiControlBase> seen,
+        List<MyGuiControlBase> ordered
+    )
+    {
+        foreach (var child in Children(parent).ToList())
+            if (seen.Add(child))
+            {
+                ordered.Add(child);
+                Collect(child, seen, ordered);
+            }
+    }
+
+    private static IEnumerable<MyGuiControlBase> Children(object parent)
+    {
+        foreach (var member in new[] { "Controls", "Elements" })
+            if (parent.GetType().GetProperty(member, All)?.GetValue(parent) is IEnumerable items)
+                foreach (var item in items)
+                    if (item is MyGuiControlBase control)
+                        yield return control;
+        if (
+            parent.GetType().GetProperty("ScrolledControl", All)?.GetValue(parent)
+            is MyGuiControlBase scrolled
+        )
+            yield return scrolled;
+    }
+}

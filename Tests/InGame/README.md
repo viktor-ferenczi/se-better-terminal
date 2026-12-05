@@ -80,3 +80,17 @@ search of an open Control Panel still filters the list.
 ```sh
 SE_REMOTE_URL=http://127.0.0.1:PORT python3 Tests/InGame/crash_rig.py --probe-dir "$CRASHPROBE_DIR"
 ```
+
+The Side Chat checks of SE-2259 start their own Magnetar server and one
+headless Pulsar client, so they need no open world. `chat_rig.py bt` loads
+Better Terminal from `RIG_BT`, and `chat_rig.py vanilla` runs the same steps
+on the stock chat. The `ChatProbe` test plugin shows a HUD-only message the
+way mods do, reads the transcript, and shortens the fade-out time to 3 s.
+The rig covers HUD-only mod messages in every tab, the chat input mods see
+as open (Text HUD API's F2), Up and Down history, `!save` replies right below
+the command in the Faction tab, and the fade-out. The environment variables
+are listed at the top of the script. Linux only.
+
+```sh
+uv run --with httpx python Tests/InGame/chat_rig.py bt --evidence evidence
+```

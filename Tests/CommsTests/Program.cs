@@ -307,6 +307,152 @@ foreach (var size in new[] { 32, 64, 184 })
 }
 Console.WriteLine("PASS a plain dark gray avatar is kept");
 
+// SE-2259: Side Chat input history (DIS-0131), HUD fade (DIS-0130) and
+// replies to chat commands (DIS-0136).
+var hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+var hiddenStatic = BindingFlags.Static | BindingFlags.NonPublic;
+void Expect<T>(T actual, T wanted, string what)
+{
+    if (!EqualityComparer<T>.Default.Equals(actual, wanted))
+        throw new InvalidOperationException($"{what}: got {actual}, wanted {wanted}");
+}
+
+var inputs = plugin.GetType("ClientPlugin.Comms.ChatInputHistory", true)!;
+var history = Activator.CreateInstance(inputs, nonPublic: true)!;
+void Push(string text) => inputs.GetMethod("Push", hidden)!.Invoke(history, [text]);
+string? Older(string current) =>
+    (string?)inputs.GetMethod("Older", hidden)!.Invoke(history, [current]);
+string? Newer() => (string?)inputs.GetMethod("Newer", hidden)!.Invoke(history, []);
+Expect(Older(""), null, "Up with nothing sent");
+foreach (var text in new[] { "hello", "!help", "   ", "bye" })
+    Push(text);
+Expect(Older("typing"), "bye", "first Up");
+Expect(Older("bye"), "!help", "second Up");
+Expect(Older("!help"), "hello", "third Up");
+Expect(Older("hello"), null, "Up at the oldest");
+Expect(Newer(), "!help", "Down");
+Expect(Newer(), "bye", "Down to the latest");
+Expect(Newer(), "typing", "Down past the latest restores the draft");
+Expect(Newer(), null, "Down while not browsing");
+Older("x");
+inputs.GetMethod("Edited", hidden)!.Invoke(history, []);
+Expect(Older("edited"), "bye", "Up after editing a recalled message");
+for (var index = 0; index < 25; index++)
+    Push("m" + index);
+string? oldest = null;
+for (var step = 0; step < 30 && Older("") is { } text; step++)
+    oldest = text;
+Expect(oldest, "m5", "oldest of the last 20 messages");
+Console.WriteLine("PASS Up and Down recall the last 20 sent messages and the unsent draft");
+
+var fadeNext = plugin.GetType("ClientPlugin.Comms.HudFade", true)!.GetMethod("Next", hiddenStatic)!;
+float Fade(float alpha, int idle) => (float)fadeNext.Invoke(null, [alpha, idle, 10000f])!;
+Expect(Fade(1f, 9999), 1f, "alpha before the fade-out time");
+Expect(Fade(1f, 10001), 0.99f, "alpha one frame into the fade");
+Expect(Fade(0.005f, 20000), 0f, "alpha at the end of the fade");
+Expect(Fade(0.4f, 0), 1f, "alpha after a new message");
+Console.WriteLine("PASS the HUD transcript fades after the stock chat's fade-out time");
+
+var entryType = plugin.GetType("ClientPlugin.Comms.ChatEntry", true)!;
+var channelType = entryType.GetProperty("Channel")!.PropertyType;
+var start = new DateTime(2026, 12, 4, 18, 0, 0, DateTimeKind.Utc);
+object Entry(
+    string channel,
+    long sender,
+    long target,
+    string text,
+    double seconds,
+    bool local = false
+)
+{
+    var entry = Activator.CreateInstance(entryType)!;
+    entryType.GetProperty("Channel")!.SetValue(entry, Enum.Parse(channelType, channel));
+    entryType.GetProperty("Sender")!.SetValue(entry, sender);
+    entryType.GetProperty("Target")!.SetValue(entry, target);
+    entryType.GetProperty("Text")!.SetValue(entry, text);
+    entryType.GetProperty("Timestamp")!.SetValue(entry, start.AddSeconds(seconds));
+    entryType.GetProperty("IsLocal", hidden)!.SetValue(entry, local);
+    return entry;
+}
+string EntryText(object entry) => (string)entryType.GetProperty("Text")!.GetValue(entry)!;
+
+var repliesType = plugin.GetType("ClientPlugin.Comms.CommandReplies", true)!;
+var isCommand = repliesType.GetMethod("IsCommand", hiddenStatic)!;
+foreach (
+    var (text, wanted) in new[]
+    {
+        ("!help", true),
+        ("/gps", true),
+        ("  !oct status", true),
+        ("hello", false),
+        ("!", false),
+        ("/w Bob hi", false),
+        ("/g hi", false),
+        ("/f", false),
+    }
+)
+    Expect((bool)isCommand.Invoke(null, [text])!, wanted, $"IsCommand({text})");
+Console.WriteLine("PASS commands are told from chat and from the game's channel commands");
+
+object NewReplies() => Activator.CreateInstance(repliesType, nonPublic: true)!;
+void Remember(object replies, object command) =>
+    repliesType.GetMethod("Remember", hidden)!.Invoke(replies, [command]);
+bool Pair(object replies, object reply) =>
+    (bool)repliesType.GetMethod("TryPair", hidden)!.Invoke(replies, [reply])!;
+object? CommandOf(object replies, object reply) =>
+    repliesType.GetMethod("CommandOf", hidden)!.Invoke(replies, [reply]);
+string Arrange(object replies, params object[] ordered)
+{
+    var list = Array.CreateInstance(entryType, ordered.Length);
+    Array.Copy(ordered, list, ordered.Length);
+    var arranged = (System.Collections.IEnumerable)
+        repliesType.GetMethod("Arrange", hidden)!.Invoke(replies, [list])!;
+    return string.Join(" | ", arranged.Cast<object>().Select(EntryText));
+}
+
+const long me = 1,
+    mate = 2,
+    faction = 77;
+var replies = NewReplies();
+var command = Entry("Faction", me, faction, "!grids", 0, local: true);
+Remember(replies, command);
+var mateLine = Entry("Faction", mate, faction, "on my way", 1);
+var reply1 = Entry("GlobalScripted", 0, 0, "Grids: 3", 2);
+var reply2 = Entry("GlobalScripted", 0, 0, "Total PCU: 1200", 3);
+var late = Entry("GlobalScripted", 0, 0, "Restarting server in 5 minutes", 12);
+Expect(Pair(replies, reply1), true, "reply 2 s after the command");
+Expect(Pair(replies, reply2), true, "second reply line");
+Expect(Pair(replies, late), false, "message 12 s after the command");
+Expect(
+    Arrange(replies, command, mateLine, reply1, reply2),
+    "!grids | Grids: 3 | Total PCU: 1200 | on my way",
+    "replies right below the command"
+);
+var echo = Entry("Faction", me, faction, "!grids", 0.4);
+Expect(
+    Arrange(replies, command, echo, mateLine, reply1, reply2),
+    "!grids | Grids: 3 | Total PCU: 1200 | on my way",
+    "the server's copy of the command replaces the local one"
+);
+Expect(
+    Arrange(replies, mateLine, reply1),
+    "on my way | Grids: 3",
+    "a reply stays in place when its command is not in the view"
+);
+
+var two = NewReplies();
+var first = Entry("Faction", me, faction, "!help", 0, local: true);
+var second = Entry("Global", me, 0, "!motd", 5, local: true);
+var toFirst = Entry("GlobalScripted", 0, 0, "Commands: ...", 3);
+var toSecond = Entry("GlobalScripted", 0, 0, "Welcome", 6);
+Remember(two, first);
+Pair(two, toFirst);
+Remember(two, second);
+Pair(two, toSecond);
+Expect(CommandOf(two, toFirst), first, "reply before the next command");
+Expect(CommandOf(two, toSecond), second, "reply after the next command");
+Console.WriteLine("PASS server replies follow the command they answer, in its conversation");
+
 // Enough of PNG for Steam's avatars: 8 bits per channel, palette, gray,
 // RGB or RGBA, not interlaced.
 static class Png

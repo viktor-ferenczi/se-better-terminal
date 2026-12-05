@@ -127,7 +127,16 @@ internal sealed partial class ChatState
                 continue;
             try
             {
-                if (Send(ChatChannel.Private, target, text, out _, chatCommands: false))
+                if (
+                    Send(
+                        ChatChannel.Private,
+                        target,
+                        text,
+                        out _,
+                        chatCommands: false,
+                        noteCommand: false
+                    )
+                )
                     submitted++;
             }
             catch (Exception exception)
