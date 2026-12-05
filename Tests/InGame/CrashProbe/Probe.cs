@@ -35,10 +35,10 @@ namespace CrashProbe;
 //            original block, as it does for a rotor head after the grid's
 //            terminal system changed, then the player picks "This ship or
 //            station only" and "This subgrid only" in the mode selector.
-// pageopen   DIS-0134: opens the Control Panel with a block list longer than
-//            three pages, scrolled to the top, for the rig to press Page Up
-//            and Page Down over it. pagecheck reports the list's first
-//            visible row, close closes the terminal.
+// pageopen   DIS-0134: opens the Control Panel with the block list and the
+//            block properties each longer than two pages, both scrolled to the
+//            top, for the rig to press Page Up and Page Down over them.
+//            pagecheck reports both scroll positions, close closes the terminal.
 public class Probe : IPlugin
 {
     private const int Settle = 30;
@@ -270,8 +270,9 @@ public class Probe : IPlugin
                 else if (at == Settle)
                 {
                     var list = Find<MyGuiControlListbox>(Terminal, "FunctionalBlockListbox");
-                    if (list == null)
-                        return Finish("ERROR no block list");
+                    var props = Properties();
+                    if (list == null || props == null)
+                        return Finish("ERROR no block list or block properties");
                     var rows = list.VisibleRowsCount;
                     for (var i = list.Items.Count(item => item.Visible); i < 3 * rows + 2; i++)
                         list.Add(
@@ -280,24 +281,30 @@ public class Probe : IPlugin
                             )
                         );
                     list.FirstVisibleRow = 0;
-                    return Finish($"READY rows {rows} items {list.Items.Count}");
+                    // Remote hovers controls by name; the game leaves this one "ControlList"
+                    props.Name = "PageProbeProperties";
+                    var bar = props.GetScrollBar();
+                    for (var i = 0; bar.MaxSize < 3 * bar.PageSize && i < 200; i++)
+                        props.Controls.Add(new MyGuiControlLabel(text: $"Filler {i}"));
+                    bar.Value = 0;
+                    return Finish(
+                        FormattableString.Invariant(
+                            $"READY list page {list.ScrollBar.PageSize} props page {bar.PageSize}"
+                        )
+                    );
                 }
                 return false;
 
             case "pagecheck":
             {
                 var list = Find<MyGuiControlListbox>(Terminal, "FunctionalBlockListbox");
-                if (list == null)
-                    return Finish("ERROR no block list");
-                // Where the cursor is, for a failed check; the rig reads the last number
-                var over = MyGuiControlBase.CheckMouseOver(
-                    list.Size,
-                    list.GetPositionAbsoluteCenter(),
-                    MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER
-                );
-                var bar = list.ScrollBar;
+                var props = Properties();
+                if (list == null || props == null)
+                    return Finish("ERROR no block list or block properties");
                 return Finish(
-                    $"cursor {MyGuiManager.MouseCursorPosition} over list {over}, scrollbar visible {bar.Visible} max {bar.MaxSize} page {bar.PageSize}, first {list.FirstVisibleRow}"
+                    FormattableString.Invariant(
+                        $"cursor {MyGuiManager.MouseCursorPosition} list {list.ScrollBar.Value} props {props.GetScrollBar().Value}"
+                    )
                 );
             }
 
@@ -343,6 +350,12 @@ public class Probe : IPlugin
             throw new InvalidOperationException("no cargo container in the world");
         MyGuiScreenTerminal.Show(page, character, block);
     }
+
+    // The list of the selected block's terminal controls in the Control Panel
+    private static MyGuiControlList Properties() =>
+        Find<MyGuiControlBase>(Terminal, "BlockProperties")
+            ?.Elements.OfType<MyGuiControlList>()
+            .FirstOrDefault();
 
     private static string Caught(Action action)
     {
