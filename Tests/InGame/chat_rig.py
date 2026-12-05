@@ -11,6 +11,7 @@ Checks, by the support ticket they cover:
 - DIS-0131: Up and Down recall the messages sent before.
 - DIS-0136: a server command sent from the Faction tab has its replies right
   below it there, and not in Global.
+- Side Chat stays open after a send to Global or Faction, as it does for a whisper.
 - DIS-0130: the HUD transcript fades out after the (shortened) fade-out time
   and comes back with a new message.
 
@@ -469,6 +470,8 @@ class Chat:
             (self.evidence / f"{name}.png").write_bytes(self.api.screenshot_bytes())
 
     def open(self) -> bool:
+        if probe("screen") != "MyGuiScreenGamePlay":
+            return True  # Side Chat stays open after a send
         self.api.key("Enter")
         screen = wait_probe("screen", lambda s: s != "MyGuiScreenGamePlay", timeout=5)
         return screen in ("Better Side Chat", "MyGuiScreenChat")
@@ -477,11 +480,17 @@ class Chat:
         self.api.key("Escape")
         wait_probe("screen", lambda s: s == "MyGuiScreenGamePlay", timeout=5)
 
-    def send(self, text: str) -> None:
+    def send(self, text: str) -> str:
+        """Sends the text and returns the screen open after the send."""
         self.api.type_text(text)
         wait_probe("draft", lambda d: d == text, timeout=5)
         self.api.key("Enter")
-        wait_probe("screen", lambda s: s == "MyGuiScreenGamePlay", timeout=5)
+        if self.bt:
+            # Side Chat stays open and clears the draft.
+            wait_probe("draft", lambda d: d == "", timeout=5)
+            time.sleep(0.5)
+            return probe("screen")
+        return wait_probe("screen", lambda s: s == "MyGuiScreenGamePlay", timeout=5)
 
     def tab(self, step: int) -> None:
         self.api.key("PageDown" if step > 0 else "PageUp", ["LeftControl"])
@@ -524,7 +533,13 @@ def run_checks(chat: Chat) -> None:
 
     # DIS-0131
     chat.open()
-    chat.send("hello one")
+    after_send = chat.send("hello one")
+    if chat.bt:
+        check(
+            "Side Chat stays open after a Global send",
+            after_send == "Better Side Chat",
+            after_send,
+        )
     chat.open()
     chat.send("hello two")
     chat.open()
@@ -545,7 +560,13 @@ def run_checks(chat: Chat) -> None:
     chat.open()
     if chat.bt:
         chat.tab(1)  # Faction
-    chat.send("!save")
+    after_send = chat.send("!save")
+    if chat.bt:
+        check(
+            "Side Chat stays open after a Faction send",
+            after_send == "Better Side Chat",
+            after_send,
+        )
     time.sleep(1)
     deadline = time.monotonic() + 20
     chat.open()

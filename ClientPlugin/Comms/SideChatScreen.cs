@@ -851,12 +851,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             state.SentInputs.Push(text);
             if (session.Draft(key) == text)
                 session.SaveDraft(key, "");
-            // A whisper is a conversation: stay on its tab until Escape.
-            if (key.Audience != SideChatAudience.Direct)
-            {
-                CloseScreen();
-                return;
-            }
+            // The composer stays open on the conversation until Escape.
             changingDraft = true;
             draft.Text = new StringBuilder();
             changingDraft = false;
