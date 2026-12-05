@@ -89,13 +89,13 @@ public sealed class ChatEntry
     public string Text { get; set; }
     public string Author { get; set; }
     public DateTime Timestamp { get; set; }
-    internal bool IsNearby { get; init; }
+    internal bool IsNearby { get; set; }
 
     // Shown on the HUD only, by a mod, a script or the game: not in the chat history.
-    internal bool IsHud { get; init; }
+    internal bool IsHud { get; set; }
 
     // A command as sent by the local player, kept until the server sends it back.
-    internal bool IsLocal { get; init; }
+    internal bool IsLocal { get; set; }
 
     // Not written by a player: server, mod, script and game messages.
     internal bool IsSystem =>

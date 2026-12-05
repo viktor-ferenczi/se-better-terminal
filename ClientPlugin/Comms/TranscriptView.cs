@@ -803,7 +803,7 @@ internal sealed partial class CommsPage
                     // short spacer also enlarges the native line height.
                     var spacer = new StringBuilder().Append(
                         ' ',
-                        (int)MathF.Ceiling(line.Indent / spaceWidth)
+                        (int)Math.Ceiling(line.Indent / spaceWidth)
                     );
                     var spacerWidth = MyGuiManager
                         .MeasureString(Font, spacer, TextScaleWithLanguage)
