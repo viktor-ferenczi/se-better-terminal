@@ -17,7 +17,8 @@ Checks, by the support ticket they cover:
 Environment: RIG_ROOT (scratch folder), RIG_SRC (holds remote/ and dt/),
 RIG_BT (the Better Terminal working copy), RIG_SLOT, RIG_NEW_INSTANCE
 (new-pulsar-instance.sh), RIG_DS_CFG (a SpaceEngineers-Dedicated.cfg to start
-from), optionally RIG_BIN64, RIG_DS64, RIG_MAGNETAR, RIG_PULSAR and RIG_GAME_CFG.
+from), optionally RIG_BIN64, RIG_DS64, RIG_MAGNETAR, RIG_PULSAR, RIG_GAME_CFG and
+RIG_RESOLUTION (1280x720 by default).
 
     uv run --with httpx python chat_rig.py bt|vanilla [--evidence DIR]
 """
@@ -375,7 +376,7 @@ def start_client() -> RemoteAPI:
             "--quality",
             "minimal",
             "--resolution",
-            "1280x720",
+            os.environ.get("RIG_RESOLUTION", "1280x720"),
             "--connect",
             f"127.0.0.1:{SERVER_PORT}",
             "--client-id",

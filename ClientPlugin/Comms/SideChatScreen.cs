@@ -23,6 +23,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private const float HistoryHeight = 0.28f / Y;
     private const float Margin = 8;
     private const float ContentWidth = Width - 2 * Margin;
+
+    // Labels start their glyphs this far right of their position: the font's side bearing.
+    private const float TextLeft = Margin - 2;
     private const float HistoryWidth = ContentWidth - 14;
     private const float ButtonTop = 3;
     private const float HistoryTop = 44;
@@ -146,7 +149,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         if (!composing)
             return;
 
-        recipient = panel.Label("", 0, HistoryBottom - StatusHeight, Width, 0.65f, "White");
+        recipient = panel.Label(
+            "",
+            TextLeft,
+            HistoryBottom - StatusHeight,
+            ContentWidth,
+            0.65f,
+            "White"
+        );
         recipient.Name = "BetterSideChatRecipient";
         // Convert the vertical layout units to the same physical size horizontally.
         var guiPixels = MyGuiManager.GetScreenSizeFromNormalizedSize(Vector2.One);
@@ -194,7 +204,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         shortcuts.AddToolTip("Previous Channel Tab: Ctrl+PageUp");
         shortcuts.AddToolTip("Next Channel Tab: Ctrl+PageDown");
         send.SetToolTip(shortcuts);
-        feedback = panel.Label("", 0, HistoryBottom - StatusHeight, Width, 0.62f);
+        feedback = panel.Label("", TextLeft, HistoryBottom - StatusHeight, ContentWidth, 0.62f);
         feedback.Name = "BetterSideChatFeedback";
 
         Refresh();
@@ -673,14 +683,14 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 entry.Sender != 0 && entry.Sender == state.OwnIdentity ? "You" : entry.Author;
             var body = new CommsPage.SelectableMessage(
                 entry,
-                HistoryWidth - 5,
+                HistoryWidth - 5 - Margin,
                 () => { },
                 "",
                 name + ": ",
                 CommsPage.AuthorColor(entry.Author ?? name),
                 lineHeight,
                 showTextShadow: true,
-                firstLineInset: authorStart * X
+                firstLineInset: (authorStart - Margin) * X
             );
             rows.Add((body, entry.Timestamp.ToLocalTime().ToString("HH:mm")));
         }
@@ -691,20 +701,27 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         rowBounds.Clear();
         foreach (var (body, time) in rows)
         {
-            content.Put(body, 0, y);
+            content.Put(body, Margin, y);
             rowBounds.Add((body.Entry, y * Y, y * Y + body.Size.Y));
             var clock = new InkCenteredLabel(
                 time,
                 0.57f,
                 new Color(154, 182, 197),
-                authorStart * X,
+                (authorStart - Margin - 4) * X,
                 body
             );
-            clock.PutAt(content, authorStart / 2, y + body.FirstLineInkCenter / Y);
+            // The time starts at the left edge of the buttons and the composer.
+            clock.PutAt(content, Margin + clock.Size.X / X / 2, y + body.FirstLineInkCenter / Y);
             y += body.Size.Y / Y;
         }
         if (composing && rows.Count == 0)
-            content.Label(EmptyText(), 0, viewHeight - 20, HistoryWidth - 20, 0.63f);
+            content.Label(
+                EmptyText(),
+                TextLeft,
+                viewHeight - 20,
+                HistoryWidth - 20 - Margin,
+                0.63f
+            );
 
         history.Controls.Clear();
         scroll = history.Scroll(content, 0, 0, Width - 8, viewHeight);
