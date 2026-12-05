@@ -47,8 +47,9 @@ Mods see the open composer as the chat input, like the stock chat: Text HUD
 API's mod menu opens with **F2**, and mod key bindings stay quiet while you type.
 
 Side Chat shows everything the stock HUD chat would: messages from the server,
-mods, scripts and the game itself appear in every tab, and they never count as
-unread. A reply to a command you sent (one that starts with `!` or `/`) shows
+mods, scripts and the game itself appear in Global, Faction and Nearby, and
+they never count as unread. Whispers show only the conversation and the
+replies to commands sent from it. A reply to a command you sent (one that starts with `!` or `/`) shows
 right below the command, in the conversation you sent it to, instead. Servers
 do not mark their replies, so Side Chat takes any such message that arrives
 within 10 seconds of your latest command as its reply. The same replies appear

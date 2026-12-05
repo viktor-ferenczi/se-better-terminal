@@ -14,6 +14,7 @@ Checks, by the support ticket they cover:
 - Side Chat stays open after a send to Global or Faction, as it does for a whisper.
 - Server (Magnetar) and mod (MessageEntered) commands work from Nearby and a
   whisper conversation and answer there, not in Global.
+- A whisper conversation shows no unrelated server or mod message.
 - DIS-0130: the HUD transcript fades out after the (shortened) fade-out time
   and comes back with a new message.
 
@@ -537,6 +538,12 @@ def command_checks(chat: Chat) -> None:
         "mod command answers in a whisper",
         rows == ["!probe", "probe answer"],
         str(rows),
+    )
+    rows = chat.rows()
+    check(
+        "unrelated system messages stay out of a whisper",
+        HUD_MESSAGE not in rows,
+        f"last: {rows[-3:]}",
     )
     rows = answer(chat, "!save", "World saved.")
     check(

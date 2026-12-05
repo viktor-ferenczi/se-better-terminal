@@ -109,8 +109,9 @@ internal sealed partial class ChatState
         Revision++;
     }
 
-    // A Side Chat tab: null is Nearby. Like the stock HUD chat, it also shows
-    // every system message that is not a reply to a command in another tab.
+    // A Side Chat tab: null is Nearby. Like the stock HUD chat, a public tab
+    // also shows every system message that is not a reply to a command in
+    // another tab. A whisper shows only the replies to its own commands.
     internal IEnumerable<ChatEntry> SideConversation(ChatChannel? channel, long target)
     {
         if (channel.HasValue)
@@ -145,8 +146,9 @@ internal sealed partial class ChatState
                 return !command.IsNearby && InConversation(command, channel, target);
             if (entry.IsLocal)
                 return !entry.IsNearby && InConversation(entry, channel, target);
+            // Whispers show only the conversation and replies to its commands.
             if (entry.IsSystem && sideChat)
-                return true;
+                return channel != ChatChannel.Private;
             return !entry.IsHud && InConversation(entry, channel, target);
         }
     }
