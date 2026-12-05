@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using ClientPlugin.Extensions;
 using Sandbox.Common.ObjectBuilders;
+using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Cube;
 using Sandbox.Game.GameSystems;
 using Sandbox.Game.Gui;
@@ -467,6 +468,15 @@ namespace ClientPlugin.Logic
             return true;
         }
 
+        // The grid "this ship or station" and "this subgrid" refer to. The game opens
+        // the Control Panel without an original block in some cases, for example
+        // when it reinitializes the panel for a rotor or hinge head after the
+        // grid's terminal system changed (DIS-0133). Then the grid of the
+        // interacted entity stands in; without one both modes show every block.
+        private MyCubeGrid ReferenceGrid =>
+            controlPanel.m_originalBlock?.CubeGrid
+            ?? MyGuiScreenTerminal.InteractedEntity?.Parent as MyCubeGrid;
+
         private bool IsBlockShownInMode(MyTerminalBlock terminalBlock, object modeSelectorData)
         {
             switch (modeSelectorData)
@@ -478,13 +488,17 @@ namespace ClientPlugin.Logic
                             break;
 
                         case BlockListMode.ShipOrStation:
-                            return terminalBlock.CubeGrid.IsSameConstructAs(
-                                controlPanel.m_originalBlock.CubeGrid
-                            );
+                        {
+                            var grid = ReferenceGrid;
+                            return grid == null
+                                || terminalBlock.CubeGrid?.IsSameConstructAs(grid) == true;
+                        }
 
                         case BlockListMode.Subgrid:
-                            return terminalBlock.CubeGrid.EntityId
-                                == controlPanel.m_originalBlock.CubeGrid.EntityId;
+                        {
+                            var grid = ReferenceGrid;
+                            return grid == null || terminalBlock.CubeGrid == grid;
+                        }
 
                         case BlockListMode.Ungrouped:
                             return !groupsByBlock.TryGetValue(

@@ -89,3 +89,10 @@ shortcut for the most common action, instead of having to click the item and the
 | **Event Controller** | Selected blocks | Removes the block |
 | **Turret Control Block** | Available tools | Adds the tool to the selection |
 | **Turret Control Block** | Selected tools | Removes the tool |
+
+## Page Up and Page Down
+
+**Page Up** and **Page Down** scroll the list, table, text or panel under the mouse
+by one page, the one the mouse wheel would scroll, including the block properties
+and the inventory lists. This works on every page of the Terminal, not only on
+the Control Panel.
