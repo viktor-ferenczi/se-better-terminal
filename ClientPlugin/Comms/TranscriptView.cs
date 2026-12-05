@@ -607,6 +607,9 @@ internal sealed partial class CommsPage
         private static readonly System.Reflection.PropertyInfo RichLineText = RichLines
             .ReturnType.GetGenericArguments()[0]
             .GetProperty("DebugText");
+        private static readonly System.Reflection.PropertyInfo RichLineSize = RichLines
+            .ReturnType.GetGenericArguments()[0]
+            .GetProperty("Size");
         private static readonly Func<string, StringBuilder, float, float, int> ComputeCharsThatFit =
             AccessTools.MethodDelegate<Func<string, StringBuilder, float, float, int>>(
                 AccessTools.Method(typeof(MyGuiManager), "ComputeNumCharsThatFit")
@@ -614,6 +617,10 @@ internal sealed partial class CommsPage
         private readonly Action focus;
         private readonly float lineHeight;
         private readonly List<(int Start, int End, float Indent)> lines = new();
+
+        // The top of each line and the bottom of the last. A glyph taller than the
+        // text, like the platform icon in front of a player's name, makes its line taller.
+        private readonly List<float> tops = new();
         private int caretFrame;
 
         internal ChatEntry Entry { get; }
@@ -680,6 +687,23 @@ internal sealed partial class CommsPage
 
             Size = new Vector2(Size.X, lines.Count * lineHeight);
             BuildTextRuns(prefix.Length, authorColor, query);
+            tops.Add(0f);
+            // GetLines returns the label's whole line pool, used or not.
+            foreach (
+                var line in ((IEnumerable)RichLines.Invoke(m_label, null))
+                    .Cast<object>()
+                    .Take(lines.Count)
+            )
+                tops.Add(
+                    tops[tops.Count - 1]
+                        + Math.Max(lineHeight, ((Vector2)RichLineSize.GetValue(line)).Y)
+                );
+            if (tops[tops.Count - 1] > Size.Y)
+            {
+                // A new size refreshes the label from the plain text: build the runs again.
+                Size = new Vector2(Size.X, tops[tops.Count - 1]);
+                BuildTextRuns(prefix.Length, authorColor, query);
+            }
         }
 
         private void WrapCompact(bool hasAuthor)
@@ -850,14 +874,15 @@ internal sealed partial class CommsPage
             var line = lines[row];
             return new Vector2(
                 line.Indent + Measure(line.Start, Math.Min(index, line.End)),
-                row * lineHeight
+                tops[row]
             );
         }
 
         protected override int GetCarriagePositionFromMouseCursor()
         {
             var mouse = MyGuiManager.MouseCursorPosition - GetPositionAbsoluteTopLeft();
-            var row = MathHelper.Clamp((int)(mouse.Y / lineHeight), 0, lines.Count - 1);
+            var row = Math.Max(0, tops.FindLastIndex(top => top <= mouse.Y));
+            row = Math.Min(row, lines.Count - 1);
             var line = lines[row];
             var index = line.Start;
             while (index < line.End)
@@ -889,8 +914,8 @@ internal sealed partial class CommsPage
                 var left = Measure(line.Start, start);
                 MyGuiManager.DrawSpriteBatch(
                     BlankTexture,
-                    area.LeftTop + new Vector2(line.Indent + left, row * lineHeight),
-                    new Vector2(Measure(line.Start, end) - left, lineHeight),
+                    area.LeftTop + new Vector2(line.Indent + left, tops[row]),
+                    new Vector2(Measure(line.Start, end) - left, tops[row + 1] - tops[row]),
                     color,
                     TopLeft
                 );

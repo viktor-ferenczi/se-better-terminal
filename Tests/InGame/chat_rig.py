@@ -6,6 +6,8 @@ Better Terminal compiled from a working copy. The `vanilla` mode leaves Better
 Terminal out and runs the same steps on the stock HUD chat. Linux only.
 
 Checks, by the support ticket they cover:
+- DIS-0145: a wrapped message under a name with the platform icon shows its
+  last line whole.
 - DIS-0129: a message a mod shows on the HUD only is in every Side Chat tab.
 - DIS-0135: mods see the chat input as open (Text HUD API's F2 needs that).
 - DIS-0131: Up and Down recall the messages sent before.
@@ -84,6 +86,8 @@ PROBE = ROOT / "probe"
 PROBE_SRC = Path(__file__).resolve().parent / "ChatProbe"
 PROBE_ID = "4E1B7A60-2C9D-4F83-B5E2-2259C0DE0002"
 HUD_MESSAGE = "20 transfer requested"
+# A Broadcast Controller's message from DIS-0145, long enough to wrap
+BROADCAST_MESSAGE = "Enemy Destroyed, Resuming Patrol!"
 
 sys.path.insert(0, str(SRC / "remote" / "skills" / "se-remote"))
 from se_remote import RemoteAPI  # noqa: E402
@@ -568,9 +572,30 @@ def command_checks(chat: Chat) -> None:
     )
 
 
+def row_fit_check(chat: Chat) -> None:
+    """DIS-0145: a player's name starts with the platform icon, which is taller
+    than a line of text. A wrapped message under such a name lost the bottom of
+    its last line."""
+    probe(f"show [\ue030{CLIENT_NAME}] LRB-CCP|{BROADCAST_MESSAGE}")
+    time.sleep(1)
+    chat.open()
+    time.sleep(0.5)
+    chat.shot("0-platform-icon-author")
+    value = probe("rowfit")
+    match = re.search(r"worst (-?[\d.]+) px", value)
+    check(
+        "a wrapped message under a platform icon name is as tall as its row",
+        match is not None and abs(float(match.group(1))) <= 0.5,
+        value,
+    )
+    chat.close()
+
+
 def run_checks(chat: Chat) -> None:
     setup = probe("setup", timeout=30)
     check("setup", setup.startswith("faction"), setup)
+    if chat.bt:
+        row_fit_check(chat)
 
     # DIS-0129
     probe(f"show GV Sorter|{HUD_MESSAGE}")
