@@ -368,8 +368,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             int Pixels(float units) =>
                 Math.Max(
                     1,
-                    (int)
-                        MathF.Round(MyGuiManager.GetScreenSizeFromNormalizedSize(Units(0, units)).Y)
+                    (int)Math.Round(MyGuiManager.GetScreenSizeFromNormalizedSize(Units(0, units)).Y)
                 );
             void Fill(int x, int y, int width, int height, Color color) =>
                 MyGuiManager.DrawSpriteBatch(
@@ -437,7 +436,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             BlankTexture,
             GetPositionAbsoluteTopLeft(),
             new Vector2(Width * X, height),
-            new Color(16, 26, 32, (int)MathF.Round(BackdropAlpha * alpha)),
+            new Color(16, 26, 32, (int)Math.Round(BackdropAlpha * alpha)),
             TopLeft
         );
     }
