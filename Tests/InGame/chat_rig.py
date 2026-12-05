@@ -12,6 +12,8 @@ Checks, by the support ticket they cover:
 - DIS-0136: a server command sent from the Faction tab has its replies right
   below it there, and not in Global.
 - Side Chat stays open after a send to Global or Faction, as it does for a whisper.
+- Server (Magnetar) and mod (MessageEntered) commands work from Nearby and a
+  whisper conversation and answer there, not in Global.
 - DIS-0130: the HUD transcript fades out after the (shortened) fade-out time
   and comes back with a new message.
 
@@ -500,6 +502,59 @@ class Chat:
         return probe("transcript").split(" ¦ ")
 
 
+def answer(chat: Chat, command: str, last: str) -> list[str]:
+    """Sends a command and returns its row and the rows below it once LAST shows."""
+    chat.send(command)
+    deadline = time.monotonic() + 20
+    rows = chat.rows()
+    while last not in rows and time.monotonic() < deadline:
+        time.sleep(1)
+        rows = chat.rows()
+    start = len(rows) - 1 - rows[::-1].index(command) if command in rows else len(rows)
+    return rows[start:]
+
+
+def command_checks(chat: Chat) -> None:
+    """Server and mod commands answer in the tab they were sent from."""
+    chat.tab(1)
+    chat.tab(1)  # Nearby, from Global
+    rows = answer(chat, "!save", "World saved.")
+    check(
+        "server command answers in Nearby",
+        rows[:3] == ["!save", "Saving world…", "World saved."],
+        str(rows[:4]),
+    )
+    rows = answer(chat, "!probe", "probe answer")
+    check(
+        "mod command answers in Nearby",
+        rows[:2] == ["!probe", "probe answer"],
+        str(rows),
+    )
+    probe("direct 1234567|Ghost")
+    time.sleep(0.5)
+    rows = answer(chat, "!probe", "probe answer")
+    check(
+        "mod command answers in a whisper",
+        rows == ["!probe", "probe answer"],
+        str(rows),
+    )
+    rows = answer(chat, "!save", "World saved.")
+    check(
+        "server command answers in a whisper",
+        rows[:3] == ["!save", "Saving world…", "World saved."],
+        str(rows[:4]),
+    )
+    chat.shot("6-whisper-commands")
+    probe("global")
+    time.sleep(0.5)
+    rows = chat.rows()
+    check(
+        "the answers are not in Global",
+        "probe answer" not in rows and rows.count("World saved.") == 0,
+        f"last: {rows[-3:]}",
+    )
+
+
 def run_checks(chat: Chat) -> None:
     setup = probe("setup", timeout=30)
     check("setup", setup.startswith("faction"), setup)
@@ -593,6 +648,8 @@ def run_checks(chat: Chat) -> None:
             "World saved." not in rows,
             f"last: {rows[-3:]}",
         )
+    if chat.bt:
+        command_checks(chat)
     chat.close()
 
     # DIS-0130

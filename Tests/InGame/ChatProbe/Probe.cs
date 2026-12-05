@@ -29,6 +29,12 @@ namespace ChatProbe;
 // chatentry         MyAPIGateway.Gui.ChatEntryVisible, which mods read.
 // fade              The alpha of the passive HUD transcript (1 = visible).
 // screen            The focused screen.
+// direct ID|NAME    Selects Side Chat's whisper conversation with identity ID,
+//                   which needs no player online.
+// global            Selects Side Chat's Global tab.
+//
+// From setup on, "!probe" sent from any chat is a mod command: the probe
+// takes it in MessageEntered and answers "probe answer" on the HUD.
 public class Probe : IPlugin
 {
     private const BindingFlags All =
@@ -98,12 +104,47 @@ public class Probe : IPlugin
                 return Fade();
             case "screen":
                 return MyScreenManager.GetScreenWithFocus()?.GetFriendlyName() ?? "(none)";
+            case "direct":
+                var peer = argument.Split(new[] { '|' }, 2);
+                SideChatSession()
+                    .GetType()
+                    .GetMethod("SelectDirect", All)
+                    .Invoke(SideChatSession(), new object[] { long.Parse(peer[0]), peer[1] });
+                return "done";
+            case "global":
+                var select = SideChatSession().GetType().GetMethod("Select", All);
+                var audience = Enum.Parse(select.GetParameters()[0].ParameterType, "Global");
+                select.Invoke(SideChatSession(), new[] { audience, (object)0L });
+                return "done";
         }
         return "unknown command";
     }
 
+    private static bool hooked;
+
+    private static void Entered(string text, ref bool sendToOthers)
+    {
+        if (text != "!probe")
+            return;
+        sendToOthers = false;
+        MyAPIGateway.Utilities.ShowMessage("Probe", "probe answer");
+    }
+
+    private static object SideChatSession()
+    {
+        var state = BetterTerminal("ClientPlugin.Comms.CommsFeature")
+            .GetProperty("State", All)
+            .GetValue(null);
+        return state.GetType().GetProperty("SideChat", All).GetValue(state);
+    }
+
     private static string Setup(int frame)
     {
+        if (!hooked)
+        {
+            MyAPIGateway.Utilities.MessageEntered += Entered;
+            hooked = true;
+        }
         MyHudControlChat.FADE_OUT_TIME = 3000f;
         var factions = MyAPIGateway.Session.Factions;
         var player = MyAPIGateway.Session.Player.IdentityId;

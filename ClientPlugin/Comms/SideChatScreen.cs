@@ -750,6 +750,9 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private string Unavailable()
     {
         var (audience, target) = Selection;
+        // Commands go to mods and the server, not to the conversation.
+        if (CommandReplies.IsCommand(session.Draft(Selection)))
+            return state.CanSend(ChatChannel.Global, 0) ? null : "Text chat is unavailable.";
         return audience switch
         {
             SideChatAudience.Direct when target == 0 =>
@@ -799,7 +802,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             recipient.Text = label;
             recipient.SetToolTip(label);
         }
-        draft.Enabled = unavailable == null;
+        // A command can be typed into a conversation that is out of reach.
+        draft.Enabled = state.CanSend(ChatChannel.Global, 0);
         canSubmit =
             unavailable == null
             && !blocked
@@ -836,15 +840,24 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         if (!CommsFeature.SideChatEnabled || state.SideChat != session || key != Selection)
             return;
         var channel = GameChannel(key.Audience);
-        var sent = channel.HasValue
-            ? state.Send(
-                channel.Value,
-                key.Target,
-                text,
-                out sendError,
-                chatCommands: false,
-                protectGlobalGps: CommsFeature.TerminalEnabled
-            )
+        var sent =
+            CommandReplies.IsCommand(text)
+                ? state.SendCommand(
+                    channel,
+                    key.Target,
+                    text,
+                    out sendError,
+                    protectGlobalGps: CommsFeature.TerminalEnabled
+                )
+            : channel.HasValue
+                ? state.Send(
+                    channel.Value,
+                    key.Target,
+                    text,
+                    out sendError,
+                    chatCommands: false,
+                    protectGlobalGps: CommsFeature.TerminalEnabled
+                )
             : state.SendNearby(text, out sendError);
         if (sent)
         {

@@ -3,7 +3,12 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Sandbox;
+using Sandbox.Engine.Multiplayer;
+using Sandbox.Engine.Networking;
 using Sandbox.Game.Gui;
+using Sandbox.Game.Multiplayer;
+using Sandbox.ModAPI;
+using VRage.Network;
 
 namespace ClientPlugin.Comms;
 
@@ -76,7 +81,8 @@ internal sealed partial class ChatState
 
     // Remembers a command the player sent, so its replies can show below it.
     // Servers usually do not send commands back, so the local copy is the row.
-    internal void NoteCommand(ChatChannel channel, long target, string text)
+    // channel null is Side Chat's Nearby tab.
+    internal void NoteCommand(ChatChannel? channel, long target, string text)
     {
         var own = OwnIdentity;
         if (own == 0 || !CommandReplies.IsCommand(text))
@@ -85,9 +91,15 @@ internal sealed partial class ChatState
             new ChatEntry
             {
                 IsLocal = true,
-                Channel = channel,
+                IsNearby = channel == null,
+                Channel = channel ?? ChatChannel.Private,
                 Sender = own,
-                Target = channel == ChatChannel.Global ? 0 : target,
+                Target = channel switch
+                {
+                    ChatChannel.Global => 0,
+                    null => own,
+                    _ => target,
+                },
                 Text = text,
                 Author = PlayerName(own),
                 Timestamp = DateTime.UtcNow,
@@ -103,13 +115,18 @@ internal sealed partial class ChatState
     {
         if (channel.HasValue)
             return Thread(channel.Value, target, sideChat: true);
-        return nearby
+        var ordered = nearby
+            .Concat(replies.Commands.Where(command => command.IsNearby))
             .Concat(
                 Entries()
                     .Concat(hud)
-                    .Where(entry => entry.IsSystem && replies.CommandOf(entry) == null)
+                    .Where(entry =>
+                        entry.IsSystem && replies.CommandOf(entry) is not { IsNearby: false }
+                    )
             )
-            .OrderBy(entry => entry.Timestamp);
+            .OrderBy(entry => entry.Timestamp)
+            .ToList();
+        return replies.Arrange(ordered);
     }
 
     private IEnumerable<ChatEntry> Thread(ChatChannel channel, long target, bool sideChat)
@@ -125,12 +142,66 @@ internal sealed partial class ChatState
         bool Belongs(ChatEntry entry)
         {
             if (replies.CommandOf(entry) is { } command)
-                return InConversation(command, channel, target);
+                return !command.IsNearby && InConversation(command, channel, target);
             if (entry.IsLocal)
-                return InConversation(entry, channel, target);
+                return !entry.IsNearby && InConversation(entry, channel, target);
             if (entry.IsSystem && sideChat)
                 return true;
             return !entry.IsHud && InConversation(entry, channel, target);
         }
+    }
+
+    // A command from Side Chat goes to mods first, as the stock chat sends it.
+    // Global and Faction send what the mods leave on their channel. From Nearby
+    // or a whisper it goes to the server alone, as a whisper to yourself: the
+    // server's command handlers see it, and no other player gets the text.
+    internal bool SendCommand(
+        ChatChannel? channel,
+        long target,
+        string text,
+        out string error,
+        bool protectGlobalGps
+    )
+    {
+        if (channel is ChatChannel.Global or ChatChannel.Faction)
+            return Send(
+                channel.Value,
+                target,
+                text,
+                out error,
+                chatCommands: false,
+                protectGlobalGps: protectGlobalGps
+            );
+        error = null;
+        if (text.Length > TextLimit)
+        {
+            error = "Messages can contain up to 200 characters.";
+            return false;
+        }
+        var player = session?.LocalHumanPlayer;
+        if (player == null || !CanSend(ChatChannel.Global, 0))
+        {
+            error = "Text chat is unavailable.";
+            return false;
+        }
+
+        NoteCommand(channel, target, text);
+        var sendToOthers = true;
+        MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, text, ref sendToOthers);
+        if (sendToOthers && MyMultiplayer.Static != null)
+        {
+            // The static send skips the client's own copy, which would open a
+            // whisper conversation with yourself.
+            var message = new ChatMsg
+            {
+                Text = text,
+                Author = Sync.MyId,
+                Channel = (byte)ChatChannel.Private,
+                TargetId = OwnIdentity,
+                CrossChatEnabled = MyGameService.Networking.Chat.IsCrossTextChatAvailable,
+            };
+            MyMultiplayerBase.SendChatMessage(ref message);
+        }
+        return true;
     }
 }

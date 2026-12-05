@@ -55,6 +55,10 @@ within 10 seconds of your latest command as its reply. The same replies appear
 below the command in **Terminal → Comms**, where the other server messages stay
 in Global.
 
+Commands work in every Side Chat tab. Mods see them first, as in the stock
+chat. A command sent from Nearby or a whisper goes to the server alone, never
+to the other players, so it also works when nobody is in range.
+
 Players appear beside the gray divider, up to seven: the senders of unread
 whispers and everyone a Nearby message would reach. Tiles keep the order they
 appeared in, so a new whisper never moves them. Each tile uses the player's
