@@ -7,6 +7,7 @@ using System.Reflection;
 using Sandbox.Game.Gui;
 using Sandbox.Game.GUI.HudViewers;
 using Sandbox.Game.World;
+using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
 using Sandbox.ModAPI;
 using VRage.Plugins;
@@ -32,6 +33,9 @@ namespace ChatProbe;
 // direct ID|NAME    Selects Side Chat's whisper conversation with identity ID,
 //                   which needs no player online.
 // global            Selects Side Chat's Global tab.
+// rowfit            How far the open Side Chat's message texts reach below (+) or
+//                   end above (-) their rows, in pixels, the largest difference:
+//                   "<rows> rows, worst <px> px: <text>" (DIS-0145).
 //
 // From setup on, "!probe" sent from any chat is a mod command: the probe
 // takes it in MessageEntered and answers "probe answer" on the HUD.
@@ -111,6 +115,8 @@ public class Probe : IPlugin
                     .GetMethod("SelectDirect", All)
                     .Invoke(SideChatSession(), new object[] { long.Parse(peer[0]), peer[1] });
                 return "done";
+            case "rowfit":
+                return RowFit();
             case "global":
                 var select = SideChatSession().GetType().GetMethod("Select", All);
                 var audience = Enum.Parse(select.GetParameters()[0].ParameterType, "Global");
@@ -183,6 +189,34 @@ public class Probe : IPlugin
             .Where(entry => entry != null)
             .Select(entry => (string)entry.GetType().GetProperty("Text").GetValue(entry))
             .ToList();
+    }
+
+    // A row draws its text clipped to its own size: text taller than the row is cut off.
+    private static string RowFit()
+    {
+        var side = SideChat();
+        if (side == null)
+            return "(no Side Chat)";
+        var transcript = Descendants(side)
+            .FirstOrDefault(control => control.Name == "BetterSideChatTranscript");
+        var label = typeof(MyGuiControlMultilineText).GetField("m_label", All);
+        var rows = Descendants(transcript)
+            .OfType<MyGuiControlMultilineText>()
+            .Where(control => control.GetType().GetProperty("Entry", All) != null)
+            .Select(control =>
+                (
+                    Text: control.Text.ToString(),
+                    Overflow: ((MyRichLabel)label.GetValue(control)).Size.Y - control.Size.Y
+                )
+            )
+            .ToList();
+        if (rows.Count == 0)
+            return "0 rows";
+        var worst = rows.OrderByDescending(row => Math.Abs(row.Overflow)).First();
+        var pixels = MyGuiManager
+            .GetScreenSizeFromNormalizedSize(new VRageMath.Vector2(0, worst.Overflow))
+            .Y;
+        return $"{rows.Count} rows, worst {pixels:0.0} px: {worst.Text}";
     }
 
     private static string Draft()
