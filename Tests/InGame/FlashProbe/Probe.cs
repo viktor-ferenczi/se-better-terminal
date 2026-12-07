@@ -11,6 +11,8 @@ using Sandbox.Game.Entities.Cube;
 using Sandbox.Game.Gui;
 using Sandbox.Game.World;
 using Sandbox.Graphics.GUI;
+using Sandbox.ModAPI;
+using Sandbox.ModAPI.Interfaces.Terminal;
 using VRage.Game;
 using VRage.Game.ModAPI;
 using VRage.ObjectBuilders;
@@ -38,6 +40,10 @@ namespace FlashProbe;
 //            open is still the same control, the selected blocks and the
 //            number of blocks in the list. The first stacks of each rebuild
 //            go into FLASHPROBE_DIR/trace.
+// toggle     Shows or hides a probe label among the controls of batteries and
+//            raises PropertiesChanged on the selected block. PASS when the
+//            properties panel follows, so a real change of the control set
+//            still rebuilds the panel.
 // close      Closes the terminal.
 public class Probe : IPlugin
 {
@@ -54,6 +60,8 @@ public class Probe : IPlugin
     private MyTerminalBlock block;
     private object panelAtOpen;
     private List<MySlimBlock> welding;
+    private static IMyTerminalControlLabel label;
+    private static bool labelShown;
 
     public void Init(object gameInstance)
     {
@@ -70,7 +78,10 @@ public class Probe : IPlugin
             AccessTools.Constructor(props, new[] { typeof(MyTerminalBlock[]) }),
             nameof(PanelCreated)
         );
-        Count(harmony, AccessTools.Method(props, "RecreateBlockControls"), nameof(ControlsRebuilt));
+        // RecreateBlockControls starts the real rebuild with ClearControlTargets; counting the
+        // call itself would also count the calls a prefix skips
+        Count(harmony, AccessTools.Method(props, "ClearControlTargets"), nameof(ControlsRebuilt));
+        Count(harmony, AccessTools.Method(props, "OnPropertiesChanged"), nameof(PropertiesChanged));
         var panel = AccessTools.TypeByName("Sandbox.Game.Gui.MyTerminalControlPanel");
         Count(harmony, AccessTools.Method(panel, "PopulateBlockList"), nameof(ListReloaded));
         Count(harmony, AccessTools.Method(panel, "Init"), nameof(PanelInit));
@@ -87,6 +98,8 @@ public class Probe : IPlugin
 
     private static void ControlsRebuilt() => Hit("controls");
 
+    private static void PropertiesChanged() => Hit("props");
+
     private static void ListReloaded() => Hit("reload");
 
     private static void PanelInit() => Hit("init");
@@ -94,7 +107,7 @@ public class Probe : IPlugin
     private static void Hit(string what)
     {
         Counts[what] = Counts.GetValueOrDefault(what) + 1;
-        if (Traces.Count(t => t.StartsWith(what + " ")) >= 3)
+        if (Traces.Count(t => t.StartsWith(what + " ")) >= (what == "props" ? 8 : 3))
             return;
         var frames = new StackTrace(2, false)
             .GetFrames()
@@ -225,6 +238,34 @@ public class Probe : IPlugin
                 File.WriteAllLines(Path.Combine(dir, "trace"), Traces);
                 return Finish(Report());
 
+            case "toggle":
+                if (at == 0)
+                {
+                    if (label == null)
+                    {
+                        label = MyAPIGateway.TerminalControls.CreateControl<
+                            IMyTerminalControlLabel,
+                            IMyBatteryBlock
+                        >("FlashProbeLabel");
+                        label.Label = MyStringId.GetOrCompute("Flash probe");
+                        label.Visible = _ => labelShown;
+                        MyAPIGateway.TerminalControls.AddControl<IMyBatteryBlock>(label);
+                    }
+                    labelShown = !labelShown;
+                    block.RaisePropertiesChanged();
+                    return false;
+                }
+                if (at < Settle)
+                    return false;
+                var listed = Traverse
+                    .Create(PropertiesPanel)
+                    .Field("m_currentControls")
+                    .GetValue<List<ITerminalControl>>()
+                    .Contains((ITerminalControl)label);
+                return Finish(
+                    $"{(listed == labelShown ? "PASS" : "FAIL")} label shown {labelShown} listed {listed}"
+                );
+
             case "close":
                 if (at == 0)
                     MyGuiScreenTerminal.Hide();
@@ -257,6 +298,7 @@ public class Probe : IPlugin
                 );
         return $"panel {Counts.GetValueOrDefault("panel")}"
             + $" controls {Counts.GetValueOrDefault("controls")}"
+            + $" props {Counts.GetValueOrDefault("props")}"
             + $" reload {Counts.GetValueOrDefault("reload")}"
             + $" init {Counts.GetValueOrDefault("init")}"
             + $" same_panel {(PropertiesPanel != null && PropertiesPanel == panelAtOpen ? 1 : 0)}"

@@ -18,9 +18,15 @@ It pastes a small station (projector, battery, armor block), opens the Control
 Panel on the battery and projects the station with a row of cargo containers.
 "instant" welds the row with creative tools, a whole block at a time. "weld"
 starts each block at construction stage, then welds them all to full in small
-steps, the way a hand welder does. Each prints the number of rebuilds of the
-properties panel and of the block list, and PASS when there were none and the
-battery stayed selected.
+steps, the way a hand welder does. ":projector" selects the projector instead.
+Each prints the number of rebuilds of the properties panel, of its controls and
+of the block list, and PASS when there were none and the selection stayed put.
+With the battery selected it then shows and hides a probe control on batteries,
+which must still rebuild the controls.
+
+The flicker of SE-2467 needs Multigrid Projector loaded too: it raises
+PropertiesChanged on the projector after every projection update, and the game
+rebuilt the controls of the selected projector each time.
 """
 
 import argparse
@@ -185,11 +191,20 @@ def run(api, folder: Path, mode: str, blocks: int, steps: int) -> str:
         listed = int(c["listed"])
         ok = (
             c["panel"] == c["reload"] == c["init"] == "0"
+            # Building blocks never changes the selected block's control set
+            and c["controls"] == "0"
             and c["same_panel"] == "1"
             and c["selected"] == str(selected)
             and listed == len(STATION) - 1 + blocks
             and (c["shown"] == str(len(STATION) - 1) if "hidden" in words else True)
         )
+        # A real change of the control set must still rebuild the panel
+        toggles = ""
+        if "projector" not in words:
+            toggles = [probe(api, folder, "toggle") for _ in range(2)]
+            followed = all(" PASS " in r for r in toggles)
+            ok = ok and followed
+            toggles = f", control set changes {'followed' if followed else toggles}"
         how = (
             "placed one by one"
             if place
@@ -198,10 +213,11 @@ def run(api, folder: Path, mode: str, blocks: int, steps: int) -> str:
         return (
             f"{mode} {'PASS' if ok else 'FAIL'} {blocks} blocks {how}:"
             f" panel rebuilds {c['panel']}, panel control rebuilds {c['controls']},"
+            f" properties changed {c.get('props', '?')},"
             f" list reloads {c['reload']}, panel reinits {c['init']},"
             f" same panel {'yes' if c['same_panel'] == '1' else 'no'},"
             f" selection {'kept' if c['selected'] == str(selected) else 'lost (' + c['selected'] + ')'},"
-            f" listed {listed} blocks"
+            f" listed {listed} blocks{toggles}"
         )
     finally:
         probe(api, folder, "close")
