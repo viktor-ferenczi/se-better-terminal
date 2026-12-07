@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<PluginData
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:type="GitHubPlugin"
+>
+  <!-- Test-only client plugin of flash_rig.py. Never published to a hub. -->
+  <Id>4E1B7A60-2C9D-4F83-B5E2-2467C0DE0001</Id>
+  <RepoId>viktor-ferenczi/se-better-terminal</RepoId>
+  <FriendlyName>Flash Probe</FriendlyName>
+  <Author>CometWorks</Author>
+  <Tooltip>Counts Control Panel rebuilds, for Better Terminal's tests</Tooltip>
+  <Commit>TODO</Commit>
+</PluginData>
