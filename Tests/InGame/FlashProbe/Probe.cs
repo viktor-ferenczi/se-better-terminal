@@ -199,8 +199,7 @@ public class Probe : IPlugin
                 if (at == 0)
                 {
                     var grid = (MyCubeGrid)MyEntities.GetEntityById(long.Parse(args[1]));
-                    welding = grid
-                        .GetBlocks()
+                    welding = grid.GetBlocks()
                         .Where(b => b.FatBlock is MyTerminalBlock && !b.IsFullIntegrity)
                         .ToList();
                     if (welding.Count == 0)
@@ -249,9 +248,13 @@ public class Probe : IPlugin
             .ToList();
         var blocks = list?.Items.Where(item => item.UserData is MyTerminalBlock).ToList();
         var shown = blocks?.Count(item => item.Visible);
-        var order = blocks == null
-            ? ""
-            : string.Join(",", blocks.Select(item => ((MyTerminalBlock)item.UserData).EntityId));
+        var order =
+            blocks == null
+                ? ""
+                : string.Join(
+                    ",",
+                    blocks.Select(item => ((MyTerminalBlock)item.UserData).EntityId)
+                );
         return $"panel {Counts.GetValueOrDefault("panel")}"
             + $" controls {Counts.GetValueOrDefault("controls")}"
             + $" reload {Counts.GetValueOrDefault("reload")}"
