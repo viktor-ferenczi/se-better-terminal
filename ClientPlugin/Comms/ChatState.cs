@@ -59,7 +59,7 @@ public sealed class ChatOptions
 
     // Off: Side Chat shows the messages the server sends (relayed chat,
     // broadcast controllers) in Global only, not in Faction and Nearby.
-    public bool SystemMessagesInEveryTab { get; set; }
+    public bool ServerMessagesInEveryTab { get; set; }
     private MyKeys? quickChatKey;
 
     public MyKeys QuickChatKey

@@ -9,9 +9,9 @@ Checks, by the support ticket they cover:
 - DIS-0145: a wrapped message under a name with the platform icon shows its
   last line whole.
 - DIS-0129: a message a mod shows on the HUD only is in every Side Chat tab.
-- SE-2550: a scripted message the server sends, as relayed chat arrives, and
-  other players' Global chat stay out of Faction and Nearby, unless the
-  "Server messages in every tab" option is on. Faction chat stays out of Global.
+- SE-2550: a scripted message the server sends, as relayed chat arrives,
+  stays out of Faction and Nearby unless the "Server messages in every tab"
+  option is on. Global chat stays out of Faction, and Faction chat out of Global.
 - DIS-0135: mods see the chat input as open (Text HUD API's F2 needs that).
 - DIS-0131: Up and Down recall the messages sent before.
 - DIS-0136: a server command sent from the Faction tab has its replies right
@@ -635,7 +635,7 @@ def run_checks(chat: Chat) -> None:
             chat.shot("1-faction-tab")
     if chat.bt:
         chat.tab(1)  # back to Global
-        value = probe("option SystemMessagesInEveryTab=true")
+        value = probe("option ServerMessagesInEveryTab=true")
         for tab in tabs[1:]:
             chat.tab(1)
             rows = chat.rows()
@@ -646,7 +646,7 @@ def run_checks(chat: Chat) -> None:
             )
             if tab == "Faction":
                 chat.shot("1-faction-tab-option-on")
-        probe("option SystemMessagesInEveryTab=false")
+        probe("option ServerMessagesInEveryTab=false")
         chat.tab(1)  # back to Global
 
     # DIS-0135

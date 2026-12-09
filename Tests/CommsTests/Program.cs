@@ -207,6 +207,19 @@ CheckGps(
     "Allow/Deny"
 );
 Console.WriteLine("PASS GPS sharing defaults and saved rules");
+bool ServerEverywhere(string xml) =>
+    (bool)
+        options
+            .GetProperty("ServerMessagesInEveryTab")!
+            .GetValue(serializer.Deserialize(new StringReader(xml))!)!;
+if (
+    ServerEverywhere("<ChatOptions />")
+    || !ServerEverywhere(
+        "<ChatOptions><ServerMessagesInEveryTab>true</ServerMessagesInEveryTab></ChatOptions>"
+    )
+)
+    throw new InvalidOperationException("Server messages in every tab should default to off.");
+Console.WriteLine("PASS server messages in every tab: off by default, saved when on");
 
 var spans = plugin
     .GetType("ClientPlugin.Comms.GpsText", true)!
