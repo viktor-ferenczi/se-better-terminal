@@ -1,0 +1,34 @@
+server ready after 11 s
+client in the world after 38 s
+CHECK PASS setup: faction 269588805091003302
+CHECK PASS a wrapped message under a platform icon name is as tall as its row: 1 rows, worst 0.0 px: [ChatTester] LRB-CCP: Enemy Destroyed, Resuming Patrol!
+CHECK PASS chat input opens: Better Side Chat
+CHECK PASS HUD-only mod message in Global: 3 rows, last: ['Enemy Destroyed, Resuming Patrol!', '20 transfer requested', 'anyone selling ice near Mars?']
+CHECK PASS relayed server message in Global: 3 rows, last: ['Enemy Destroyed, Resuming Patrol!', '20 transfer requested', 'anyone selling ice near Mars?']
+CHECK PASS HUD-only mod message in Faction: 3 rows, last: ['Enemy Destroyed, Resuming Patrol!', '20 transfer requested', 'anyone selling ice near Mars?']
+CHECK FAIL relayed server message not in Faction: 3 rows, last: ['Enemy Destroyed, Resuming Patrol!', '20 transfer requested', 'anyone selling ice near Mars?']
+CHECK PASS HUD-only mod message in Nearby: 3 rows, last: ['Enemy Destroyed, Resuming Patrol!', '20 transfer requested', 'anyone selling ice near Mars?']
+CHECK FAIL relayed server message not in Nearby: 3 rows, last: ['Enemy Destroyed, Resuming Patrol!', '20 transfer requested', 'anyone selling ice near Mars?']
+CHECK PASS relayed server message in Faction with the option on: option no option SystemMessagesInEveryTab, last: ['Enemy Destroyed, Resuming Patrol!', '20 transfer requested', 'anyone selling ice near Mars?']
+CHECK PASS relayed server message in Nearby with the option on: option no option SystemMessagesInEveryTab, last: ['Enemy Destroyed, Resuming Patrol!', '20 transfer requested', 'anyone selling ice near Mars?']
+CHECK PASS mods see the chat input open: ChatEntryVisible=True
+CHECK PASS mods see the chat input closed: ChatEntryVisible=False
+CHECK PASS Side Chat stays open after a Global send: Better Side Chat
+CHECK PASS Up and Down recall sent messages: ['hello two', 'hello one', 'hello two', '']
+CHECK PASS Global chat not in Faction: last: ['Enemy Destroyed, Resuming Patrol!', '20 transfer requested', 'anyone selling ice near Mars?']
+CHECK PASS Side Chat stays open after a Faction send: Better Side Chat
+CHECK PASS command replies right below the command: ['!save', 'Saving world…', 'World saved.']
+CHECK PASS the replies are not in Global: last: ['anyone selling ice near Mars?', 'hello one', 'hello two']
+CHECK PASS Faction chat not in Global, Global chat still there: last: ['20 transfer requested', 'anyone selling ice near Mars?', 'hello one', 'hello two']
+CHECK PASS server command answers in Nearby: ['!save', 'Saving world…', 'World saved.']
+CHECK PASS mod command answers in Nearby: ['!probe', 'probe answer']
+CHECK PASS mod command answers in a whisper: ['!probe', 'probe answer']
+CHECK PASS unrelated system messages stay out of a whisper: last: ['!probe', 'probe answer']
+CHECK PASS server command answers in a whisper: ['!save', 'Saving world…', 'World saved.']
+CHECK PASS the answers are not in Global: last: ['anyone selling ice near Mars?', 'hello one', 'hello two']
+CHECK PASS Enter on an empty input leaves the transcript up: alpha 1
+CHECK PASS the HUD transcript fades out: alpha 0 after 4.7 s
+CHECK PASS a new message shows the transcript again: alpha 1
+CHECK PASS Escape hides the transcript at once: alpha 0
+CHECK PASS Comms settings open: done
+RESULT FAIL 29/31 checks
