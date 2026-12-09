@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Text;
 using ClientPlugin.Settings.Tools;
 using Sandbox.Graphics.GUI;
 using Sandbox.Graphics.Gui;
@@ -11,6 +12,9 @@ namespace ClientPlugin.Settings.Elements;
 
 internal class ColorAttribute : Attribute, IElement
 {
+    private const float TextBoxWidth = 0.1f;
+    private const float ResetWidth = 0.075f;
+
     public readonly bool HasAlpha;
     public readonly string Label;
     public readonly string Description;
@@ -30,27 +34,57 @@ internal class ColorAttribute : Attribute, IElement
         Action<object> propertySetter
     )
     {
-        var defaultColor = (Color)propertyGetter();
-        var defaultColorHex = HasAlpha
-            ? defaultColor.ToHexStringRgba()
-            : defaultColor.ToHexStringRgb();
+        var initialColor = (Color)propertyGetter();
+        var defaultColor = DefaultColor(name);
+        var initialColorHex = HasAlpha
+            ? initialColor.ToHexStringRgba()
+            : initialColor.ToHexStringRgb();
 
         var sample = new MyGuiControlButton(visualStyle: MyGuiControlButtonStyleEnum.SquareSmall)
         {
             CanHaveFocus = true,
-            BorderColor = defaultColor,
+            BorderColor = initialColor,
             BorderEnabled = true,
             BorderSize = 20,
         };
         sample.SetToolTip("Click to open the color picker.");
 
         var textBox = new MyGuiControlTextbox(
-            defaultText: defaultColorHex,
+            defaultText: initialColorHex,
             maxLength: HasAlpha ? 8 : 6
         )
         {
-            Size = new Vector2(0.1f, 0.04f),
+            Size = new Vector2(TextBoxWidth, 0.04f),
         };
+
+        var reset = new MyGuiControlButton(
+            visualStyle: MyGuiControlButtonStyleEnum.Rectangular,
+            size: new Vector2(ResetWidth, 0.035f),
+            text: new StringBuilder("Default"),
+            textScale: 0.6f,
+            onButtonClick: _ => ApplyColor(defaultColor),
+            activateOnMouseRelease: true,
+            isAutoscaleEnabled: true,
+            isEllipsisEnabled: true
+        )
+        {
+            Name = name + "Default",
+        };
+        reset.SetToolTip("Use the default color.");
+        var resetPadding = MyGuiControlButton
+            .GetVisualStyle(MyGuiControlButtonStyleEnum.Rectangular)
+            .Padding;
+        // The text box's drawn background is clamped up to the texture minimum
+        // and anchored at the top, so its visible centre sits below the
+        // control's centre. The button's texture is drawn above its own centre
+        // by half the style padding. Offset the button by both amounts so its
+        // visible centre matches the hex box instead of sitting above it.
+        var textStyle = MyGuiControlTextbox.GetVisualStyle(
+            MyGuiControlTextboxStyleEnum.Default
+        );
+        var resetOffsetY =
+            Math.Max(0f, textStyle.NormalTexture.MinSizeGui.Y - textBox.Size.Y) / 2f
+            + resetPadding.Top / 2f;
 
         originalBorderColor = textBox.BorderColor;
 
@@ -117,12 +151,28 @@ internal class ColorAttribute : Attribute, IElement
         return new List<Control>()
         {
             new Control(new MyGuiControlLabel(text: label), minWidth: Control.LabelMinWidth),
+            // The swatch is a button as well, so nudge it onto the hex box's
+            // optical centre the same way as the Default button.
             new Control(sample, offset: new Vector2(0f, 0.005f)),
-            new Control(textBox, fixedWidth: textBox.Size.X),
+            // The gap separates the Default button from the hex box; the hex
+            // box is a fixed width so every row's button lines up.
+            new Control(textBox, fixedWidth: TextBoxWidth, rightMargin: 0.006f),
+            new Control(
+                reset,
+                fixedWidth: ResetWidth,
+                offset: new Vector2(resetPadding.Left / 2f, resetOffsetY)
+            ),
         };
 
         void PropertySetter(Color color) => propertySetter(color);
         Color PropertyGetter() => (Color)propertyGetter();
+    }
+
+    // The value the property has in an unmodified config, for the reset button.
+    private static Color DefaultColor(string name)
+    {
+        var property = typeof(Config).GetProperty(name);
+        return property?.GetValue(Config.Default) is Color color ? color : Color.Black;
     }
 
     public List<Type> SupportedTypes { get; } = new List<Type>() { typeof(Color) };

@@ -110,7 +110,11 @@ internal class SettingsScreen : MyGuiScreenBase
 
         if (sidePanel != null)
         {
-            sidePanel.Position = new Vector2(show ? 0.255f : 0.35f, -0.04f);
+            // Leave a margin between the panel and the dialog's right border.
+            const float panelWidth = 0.17f;
+            const float panelGap = 0.012f;
+            sidePanel.Size = new Vector2(panelWidth, sidePanel.Size.Y);
+            sidePanel.Position = new Vector2(width / 2f - panelGap - panelWidth / 2f, -0.04f);
             sidePanel.Visible = show;
         }
         sidePanelVisible = show;
