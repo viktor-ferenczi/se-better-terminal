@@ -56,6 +56,10 @@ public sealed class ChatOptions
     public GpsSharing GlobalGps { get; set; } = GpsSharing.Confirm;
     public GpsSharing FactionGps { get; set; } = GpsSharing.Confirm;
     public bool DirectMessageWithInteract { get; set; } = true;
+
+    // Off: Side Chat shows the messages the server sends (relayed chat,
+    // broadcast controllers) in Global only, not in Faction and Nearby.
+    public bool ServerMessagesInEveryTab { get; set; }
     private MyKeys? quickChatKey;
 
     public MyKeys QuickChatKey
@@ -511,7 +515,7 @@ internal sealed partial class ChatState
                     : timestamp.ToUniversalTime(),
         };
         live.Add(message);
-        // System messages show in every Side Chat tab, so they are never unread.
+        // System messages are never unread: they would light up Global all the time.
         if (
             countUnread
             && sender != OwnIdentity

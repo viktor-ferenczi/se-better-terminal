@@ -9,6 +9,9 @@ Checks, by the support ticket they cover:
 - DIS-0145: a wrapped message under a name with the platform icon shows its
   last line whole.
 - DIS-0129: a message a mod shows on the HUD only is in every Side Chat tab.
+- SE-2550: a scripted message the server sends, as relayed chat arrives,
+  stays out of Faction and Nearby unless the "Server messages in every tab"
+  option is on. Global chat stays out of Faction, and Faction chat out of Global.
 - DIS-0135: mods see the chat input as open (Text HUD API's F2 needs that).
 - DIS-0131: Up and Down recall the messages sent before.
 - DIS-0136: a server command sent from the Faction tab has its replies right
@@ -86,6 +89,9 @@ PROBE = ROOT / "probe"
 PROBE_SRC = Path(__file__).resolve().parent / "ChatProbe"
 PROBE_ID = "4E1B7A60-2C9D-4F83-B5E2-2259C0DE0002"
 HUD_MESSAGE = "20 transfer requested"
+# Global chat relayed by the server, as a Discord bridge posts it (SE-2550)
+RELAYED_MESSAGE = "anyone selling ice near Mars?"
+FACTION_MESSAGE = "faction only line"
 # A Broadcast Controller's message from DIS-0145, long enough to wrap
 BROADCAST_MESSAGE = "Enemy Destroyed, Resuming Patrol!"
 
@@ -145,11 +151,17 @@ def register_source(sources: Path, name: str, folder: Path, file: str) -> None:
     if local is None:
         local = ET.SubElement(tree.getroot(), "LocalPluginSources")
     for plugin in local.findall("LocalPlugin"):
-        if plugin.findtext("Name") in (
-            name,
-            "linux-compat",
-            "dotnet-compat",
-            "bugfixes",
+        # The same manifest in another folder (the template's own checkout)
+        # has the same plugin Id, and Pulsar would load that one instead.
+        if (
+            plugin.findtext("Name")
+            in (
+                name,
+                "linux-compat",
+                "dotnet-compat",
+                "bugfixes",
+            )
+            or plugin.findtext("File") == file
         ):
             local.remove(plugin)
     plugin = ET.SubElement(local, "LocalPlugin")
@@ -597,8 +609,9 @@ def run_checks(chat: Chat) -> None:
     if chat.bt:
         row_fit_check(chat)
 
-    # DIS-0129
+    # DIS-0129, SE-2550
     probe(f"show GV Sorter|{HUD_MESSAGE}")
+    probe(f"scripted [D] Relay|{RELAYED_MESSAGE}")
     time.sleep(1)
     chat.shot("1-hud-message")
     check("chat input opens", chat.open(), probe("screen"))
@@ -612,7 +625,28 @@ def run_checks(chat: Chat) -> None:
             HUD_MESSAGE in rows,
             f"{len(rows)} rows, last: {rows[-3:]}",
         )
+        relayed = tab in ("Global", "HUD")
+        check(
+            f"relayed server message {'in' if relayed else 'not in'} {tab}",
+            (RELAYED_MESSAGE in rows) == relayed,
+            f"{len(rows)} rows, last: {rows[-3:]}",
+        )
+        if tab == "Faction":
+            chat.shot("1-faction-tab")
     if chat.bt:
+        chat.tab(1)  # back to Global
+        value = probe("option ServerMessagesInEveryTab=true")
+        for tab in tabs[1:]:
+            chat.tab(1)
+            rows = chat.rows()
+            check(
+                f"relayed server message in {tab} with the option on",
+                RELAYED_MESSAGE in rows,
+                f"option {value}, last: {rows[-3:]}",
+            )
+            if tab == "Faction":
+                chat.shot("1-faction-tab-option-on")
+        probe("option ServerMessagesInEveryTab=false")
         chat.tab(1)  # back to Global
 
     # DIS-0135
@@ -653,6 +687,13 @@ def run_checks(chat: Chat) -> None:
     chat.open()
     if chat.bt:
         chat.tab(1)  # Faction
+        rows = chat.rows()
+        check(
+            "Global chat not in Faction",
+            "hello one" not in rows and "hello two" not in rows,
+            f"last: {rows[-3:]}",
+        )
+        chat.send(FACTION_MESSAGE)
     after_send = chat.send("!save")
     if chat.bt:
         check(
@@ -685,6 +726,11 @@ def run_checks(chat: Chat) -> None:
             "the replies are not in Global",
             "World saved." not in rows,
             f"last: {rows[-3:]}",
+        )
+        check(
+            "Faction chat not in Global, Global chat still there",
+            FACTION_MESSAGE not in rows and "hello two" in rows,
+            f"last: {rows[-4:]}",
         )
     if chat.bt:
         command_checks(chat)
@@ -724,6 +770,12 @@ def run_checks(chat: Chat) -> None:
             value in ("0", "0.0"),
             f"alpha {value}",
         )
+        # SE-2550: the "Server messages in every tab" option, for the PR
+        value = probe("settings", timeout=30)
+        time.sleep(1)
+        chat.shot("7-comms-settings")
+        check("Comms settings open", value == "done", value)
+        chat.api.key("Escape")
 
 
 def main() -> int:

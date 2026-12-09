@@ -13,6 +13,7 @@ internal sealed partial class CommsPage
     private bool ctrlEnterDraft;
     private bool compactTranscriptDraft;
     private bool showUnreadDraft;
+    private bool serverEverywhereDraft;
     private GpsSharing globalGpsDraft;
     private GpsSharing factionGpsDraft;
     private bool logDraft;
@@ -25,6 +26,7 @@ internal sealed partial class CommsPage
         ctrlEnterDraft = state.Options.CtrlEnter;
         compactTranscriptDraft = state.Options.CompactTranscript;
         showUnreadDraft = state.Options.ShowUnreadDots;
+        serverEverywhereDraft = state.Options.ServerMessagesInEveryTab;
         globalGpsDraft = state.Options.GlobalGps;
         factionGpsDraft = state.Options.FactionGps;
         logDraft = state.LogsEnabled;
@@ -177,6 +179,23 @@ internal sealed partial class CommsPage
         );
         clear.Enabled = state.CanPersist;
 
+        root.Heading("Side Chat", privacy, 418, Width - privacy);
+        root.Label("Server messages in every tab", privacy, 473, 425);
+        root.Check(
+            "Server messages in every tab",
+            Width - checkWidth,
+            467,
+            serverEverywhereDraft,
+            value => serverEverywhereDraft = value
+        );
+        root.Label(
+            "Off: server and broadcast messages show in Global only.",
+            privacy,
+            502,
+            Width - privacy,
+            0.63f
+        );
+
         settingsStatus = root.Label("", 180, Bottom - 26, Width - 448, 0.63f);
         root.Button(
             "Back to Comms",
@@ -250,6 +269,7 @@ internal sealed partial class CommsPage
         state.Options.CtrlEnter = ctrlEnterDraft;
         state.Options.CompactTranscript = compactTranscriptDraft;
         state.Options.ShowUnreadDots = showUnreadDraft;
+        state.Options.ServerMessagesInEveryTab = serverEverywhereDraft;
         state.Options.GlobalGps = globalGpsDraft;
         state.Options.FactionGps = factionGpsDraft;
         state.Options.QuickChatKey = quickChatDraft;

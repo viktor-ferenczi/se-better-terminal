@@ -118,9 +118,12 @@ internal sealed partial class ChatState
         Revision++;
     }
 
-    // A Side Chat tab: null is Nearby. Like the stock HUD chat, a public tab
-    // also shows every system message that is not a reply to a command in
-    // another tab. A whisper shows only the replies to its own commands.
+    // A Side Chat tab: null is Nearby. Global also shows every system message
+    // that is not a reply to a command in another tab, as the stock HUD chat
+    // does. Faction and Nearby show the ones only this client sees, mod and
+    // script notices, and the server's only with ServerMessagesInEveryTab:
+    // relayed chat arrives as those. A whisper shows only the replies to its
+    // own commands.
     internal IEnumerable<ChatEntry> SideConversation(ChatChannel? channel, long target)
     {
         if (channel.HasValue)
@@ -131,13 +134,20 @@ internal sealed partial class ChatState
                 Entries()
                     .Concat(hud)
                     .Where(entry =>
-                        entry.IsSystem && replies.CommandOf(entry) is not { IsNearby: false }
+                        entry.IsSystem
+                        && (
+                            replies.CommandOf(entry) is { } command
+                                ? command.IsNearby
+                                : InEveryTab(entry)
+                        )
                     )
             )
             .OrderBy(entry => entry.Timestamp)
             .ToList();
         return replies.Arrange(ordered);
     }
+
+    private bool InEveryTab(ChatEntry entry) => entry.IsHud || Options.ServerMessagesInEveryTab;
 
     private IEnumerable<ChatEntry> Thread(ChatChannel channel, long target, bool sideChat)
     {
@@ -155,9 +165,11 @@ internal sealed partial class ChatState
                 return !command.IsNearby && InConversation(command, channel, target);
             if (entry.IsLocal)
                 return !entry.IsNearby && InConversation(entry, channel, target);
-            // Whispers show only the conversation and replies to its commands.
+            // Other system messages: all in Global, some in Faction (InEveryTab),
+            // none in a whisper, which shows only replies to its own commands.
             if (entry.IsSystem && sideChat)
-                return channel != ChatChannel.Private;
+                return channel == ChatChannel.Global
+                    || channel == ChatChannel.Faction && InEveryTab(entry);
             return !entry.IsHud && InConversation(entry, channel, target);
         }
     }
