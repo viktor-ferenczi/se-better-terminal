@@ -11,6 +11,14 @@ internal class SettingsScreen : MyGuiScreenBase
     public readonly string FriendlyName;
     public Func<List<MyGuiControlBase>> GetControls;
 
+    // Optional side panel contributed by a feature, like the Side Chat preview.
+    public Func<MyGuiControlBase> SidePanelFactory;
+    public static bool ShowChatPreview;
+
+    private MyGuiControlBase sidePanel;
+    private MyGuiControlLabel caption;
+    private bool sidePanelVisible;
+
     public override string GetFriendlyName() => FriendlyName;
 
     public SettingsScreen(
@@ -61,11 +69,50 @@ internal class SettingsScreen : MyGuiScreenBase
     public override void RecreateControls(bool constructor)
     {
         base.RecreateControls(constructor);
-        AddCaption(Name);
+        caption = AddCaption(Name);
 
         foreach (var item in GetControls())
         {
             Controls.Add(item);
         }
+
+        sidePanel = SidePanelFactory?.Invoke();
+        if (sidePanel == null)
+            return;
+        Controls.Add(sidePanel);
+        ApplySidePanelLayout(ShowChatPreview);
+    }
+
+    public override bool Update(bool hasFocus)
+    {
+        if (!base.Update(hasFocus))
+            return false;
+
+        if (sidePanel != null && ShowChatPreview != sidePanelVisible)
+            ApplySidePanelLayout(ShowChatPreview);
+        return true;
+    }
+
+    // Keep the settings panel at its normal place and extend the window only to the right.
+    private void ApplySidePanelLayout(bool show)
+    {
+        var width = show ? 0.69f : 0.5f;
+        UpdateSize(new Vector2(width, 0.7f));
+        m_position = new Vector2(show ? 0.25f + width / 2f : 0.5f, 0.5f);
+        var offset = show ? -(width - 0.5f) / 2f : 0f;
+
+        foreach (var control in Controls)
+            if (control is MyGuiControlScrollablePanel panel)
+                panel.Position = new Vector2(offset, panel.Position.Y);
+
+        if (caption != null)
+            caption.Position = new Vector2(offset, caption.Position.Y);
+
+        if (sidePanel != null)
+        {
+            sidePanel.Position = new Vector2(show ? 0.255f : 0.35f, -0.04f);
+            sidePanel.Visible = show;
+        }
+        sidePanelVisible = show;
     }
 }

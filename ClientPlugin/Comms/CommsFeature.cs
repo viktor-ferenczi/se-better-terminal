@@ -26,6 +26,8 @@ internal static partial class CommsFeature
     internal static ChatState State { get; private set; }
     internal static bool TerminalEnabled => State != null && Config.Current.EnableTerminalComms;
     internal static bool SideChatEnabled => State != null && Config.Current.EnableSideChat;
+
+    internal static void InvalidatePassiveSideChat() => passiveSideChat = null;
     private static bool Enabled => TerminalEnabled || SideChatEnabled;
     internal static string ChatBindingLabel =>
         MyInput

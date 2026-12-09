@@ -23,6 +23,9 @@ Checks, by the support ticket they cover:
 - DIS-0130: after Enter on an empty input the HUD transcript stays up, fades
   out after the (shortened) fade-out time and comes back with a new message.
   Escape hides it at once.
+- Side Chat window: the window style removes the text shadow, and the shadowed
+  text returns when it is off.
+- Side Chat remembers resized bounds across reopening.
 
 Environment: RIG_ROOT (scratch folder), RIG_SRC (holds remote/ and dt/),
 RIG_BT (the Better Terminal working copy), RIG_SLOT, RIG_NEW_INSTANCE
@@ -603,11 +606,58 @@ def row_fit_check(chat: Chat) -> None:
     chat.close()
 
 
+def appearance_checks(chat: Chat) -> None:
+    """The Side Chat window style replaces shadowed text with a panel."""
+    chat.open()
+    value = probe("shadow")
+    check("Side Chat uses shadowed text by default", value == "True", value)
+
+    probe("bounds 0.2 0.3 0.4 0.5")
+    chat.close()
+    chat.open()
+    value = probe("bounds")
+    parts = [float(part) for part in value.split()]
+    check(
+        "Side Chat remembers its bounds",
+        len(parts) == 4
+        and all(abs(actual - wanted) < 0.001 for actual, wanted in zip(parts, (0.2, 0.3, 0.4, 0.5))),
+        value,
+    )
+    probe("bounds reset")
+    chat.close()
+    chat.open()
+
+    state = probe("window on")
+    check("Side Chat window can be enabled", state.startswith("on "), state)
+    value = wait_probe("shadow", lambda v: v == "False", timeout=5)
+    check("the Side Chat window removes the text shadow", value == "False", value)
+    chat.shot("7-side-chat-window")
+
+    state = probe("window off")
+    check("Side Chat window can be disabled", state.startswith("off "), state)
+    value = wait_probe("shadow", lambda v: v == "True", timeout=5)
+    check("shadowed text returns when the window is off", value == "True", value)
+    chat.close()
+
+    probe("window on")
+    wait_probe("fade", lambda v: v != "(no passive Side Chat)", timeout=5)
+    probe(f"show GV Sorter|{HUD_MESSAGE} passive window")
+    time.sleep(0.5)
+    value = wait_probe("shadow", lambda v: v == "False", timeout=5)
+    check("the passive Side Chat uses the window style", value == "False", value)
+    chat.shot("8-passive-window")
+
+    probe("window off")
+    value = wait_probe("shadow", lambda v: v == "True", timeout=5)
+    check("passive Side Chat restores shadowed text", value == "True", value)
+
+
 def run_checks(chat: Chat) -> None:
     setup = probe("setup", timeout=30)
     check("setup", setup.startswith("faction"), setup)
     if chat.bt:
         row_fit_check(chat)
+        appearance_checks(chat)
 
     # DIS-0129, SE-2550
     probe(f"show GV Sorter|{HUD_MESSAGE}")
@@ -776,6 +826,26 @@ def run_checks(chat: Chat) -> None:
         chat.shot("7-comms-settings")
         check("Comms settings open", value == "done", value)
         chat.api.key("Escape")
+
+        chat.open()
+        before = probe("scroll")
+        chat.api.key("PageUp")
+        time.sleep(0.5)
+        after = probe("scroll")
+        check(
+            "PageUp scrolls the active chat history",
+            after != before,
+            f"{before} -> {after}",
+        )
+        chat.api.key("PageDown")
+        time.sleep(0.5)
+        back = probe("scroll")
+        check(
+            "PageDown scrolls the active chat history",
+            back != after,
+            f"{after} -> {back}",
+        )
+        chat.close()
 
 
 def main() -> int:

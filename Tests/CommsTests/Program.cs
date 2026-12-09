@@ -131,6 +131,115 @@ foreach (
 }
 Console.WriteLine("PASS latest sender is off by default and the opt-in survives serialization");
 
+var sideChatWindow = terminalConfig.GetProperty("SideChatWindow")!;
+var sideChatOpacity = terminalConfig.GetProperty("SideChatWindowOpacity")!;
+foreach (
+    var (xml, enabled, opacity) in new[]
+    {
+        ("<Config />", false, 65),
+        ("<Config><SideChatWindow>true</SideChatWindow></Config>", true, 65),
+        ("<Config><SideChatWindowOpacity>40</SideChatWindowOpacity></Config>", false, 40),
+        (
+            "<Config><SideChatWindow>true</SideChatWindow><SideChatWindowOpacity>0</SideChatWindowOpacity></Config>",
+            true,
+            20
+        ),
+        (
+            "<Config><SideChatWindowOpacity>150</SideChatWindowOpacity></Config>",
+            false,
+            100
+        ),
+    }
+)
+{
+    var config = configSerializer.Deserialize(new StringReader(xml))!;
+    using var saved = new StringWriter();
+    configSerializer.Serialize(saved, config);
+    var reloaded = configSerializer.Deserialize(new StringReader(saved.ToString()))!;
+    foreach (var value in new[] { config, reloaded })
+    {
+        if (
+            (bool)sideChatWindow.GetValue(value)! != enabled
+            || (int)sideChatOpacity.GetValue(value)! != opacity
+        )
+            throw new InvalidOperationException(
+                $"Unexpected Side Chat window setting for {xml}."
+            );
+    }
+}
+Console.WriteLine("PASS Side Chat window default, saved style and clamped opacity");
+
+var sideChatBorder = terminalConfig.GetProperty("SideChatBorder")!;
+var sideChatRounded = terminalConfig.GetProperty("SideChatRounded")!;
+var sideChatResize = terminalConfig.GetProperty("SideChatResize")!;
+var sideChatHistory = terminalConfig.GetProperty("SideChatHistory")!;
+var sideChatBackground = terminalConfig.GetProperty("SideChatBackgroundColor")!;
+var sideChatBorderColor = terminalConfig.GetProperty("SideChatBorderColor")!;
+var sideChatScrollbarColor = terminalConfig.GetProperty("SideChatScrollbarColor")!;
+var sideChatLeft = terminalConfig.GetProperty("SideChatLeft")!;
+var sideChatTop = terminalConfig.GetProperty("SideChatTop")!;
+var sideChatWidth = terminalConfig.GetProperty("SideChatWidth")!;
+var sideChatHeight = terminalConfig.GetProperty("SideChatHeight")!;
+var defaultsForWindow = configSerializer.Deserialize(new StringReader("<Config />"))!;
+var colorType = sideChatBackground.PropertyType;
+var defaultBorder = (bool)sideChatBorder.GetValue(defaultsForWindow)!;
+var defaultBackground = sideChatBackground.GetValue(defaultsForWindow)!;
+var defaultBorderColor = sideChatBorderColor.GetValue(defaultsForWindow)!;
+var defaultScrollbarColor = sideChatScrollbarColor.GetValue(defaultsForWindow)!;
+if (
+    defaultBorder != true
+    || !(bool)sideChatRounded.GetValue(defaultsForWindow)!
+    || (bool)sideChatResize.GetValue(defaultsForWindow)!
+    || (int)sideChatHistory.GetValue(defaultsForWindow)! != 192
+    || !Equals(defaultBackground, Activator.CreateInstance(colorType, 16, 26, 32))
+    || !Equals(defaultBorderColor, Activator.CreateInstance(colorType, 92, 112, 124))
+    || !Equals(defaultScrollbarColor, Activator.CreateInstance(colorType, 154, 182, 197))
+    || (float)sideChatLeft.GetValue(defaultsForWindow)! != -1f
+    || (float)sideChatTop.GetValue(defaultsForWindow)! != -1f
+    || (float)sideChatWidth.GetValue(defaultsForWindow)! != 0f
+    || (float)sideChatHeight.GetValue(defaultsForWindow)! != 0f
+)
+    throw new InvalidOperationException("Unexpected Side Chat window defaults.");
+
+var clampedHistory = configSerializer.Deserialize(
+    new StringReader("<Config><SideChatHistory>0</SideChatHistory></Config>")
+)!;
+if ((int)sideChatHistory.GetValue(clampedHistory)! != 24)
+    throw new InvalidOperationException("Side Chat history minimum was not clamped.");
+
+var customized = configSerializer.Deserialize(new StringReader("<Config />"))!;
+sideChatBorder.SetValue(customized, false);
+sideChatRounded.SetValue(customized, false);
+sideChatResize.SetValue(customized, true);
+sideChatHistory.SetValue(customized, 480);
+sideChatBackground.SetValue(customized, Activator.CreateInstance(colorType, 10, 20, 30)!);
+sideChatBorderColor.SetValue(customized, Activator.CreateInstance(colorType, 40, 50, 60)!);
+sideChatScrollbarColor.SetValue(customized, Activator.CreateInstance(colorType, 70, 80, 90)!);
+sideChatLeft.SetValue(customized, 0.1f);
+sideChatTop.SetValue(customized, 0.2f);
+sideChatWidth.SetValue(customized, 0.3f);
+sideChatHeight.SetValue(customized, 0.4f);
+using (var saved = new StringWriter())
+{
+    configSerializer.Serialize(saved, customized);
+    var reloaded = configSerializer.Deserialize(new StringReader(saved.ToString()))!;
+    if (
+        (bool)sideChatBorder.GetValue(reloaded)!
+        || (bool)sideChatRounded.GetValue(reloaded)!
+        || !(bool)sideChatResize.GetValue(reloaded)!
+        || (int)sideChatHistory.GetValue(reloaded)! != 480
+        || !Equals(sideChatBackground.GetValue(reloaded), Activator.CreateInstance(colorType, 10, 20, 30))
+        || !Equals(sideChatBorderColor.GetValue(reloaded), Activator.CreateInstance(colorType, 40, 50, 60))
+        || !Equals(sideChatScrollbarColor.GetValue(reloaded), Activator.CreateInstance(colorType, 70, 80, 90))
+        || (float)sideChatLeft.GetValue(reloaded)! != 0.1f
+        || (float)sideChatTop.GetValue(reloaded)! != 0.2f
+        || (float)sideChatWidth.GetValue(reloaded)! != 0.3f
+        || (float)sideChatHeight.GetValue(reloaded)! != 0.4f
+    )
+        throw new InvalidOperationException("Side Chat window appearance or bounds did not round-trip.");
+}
+Console.WriteLine("PASS Side Chat border, rounded corners, resizing, history, colors, scrollbar and bounds");
+
 var avatarType = plugin.GetType("ClientPlugin.Comms.ChatAvatars", true)!;
 var bindings = avatarType.GetNestedType("SteamImages", BindingFlags.NonPublic)!;
 _ = Activator.CreateInstance(bindings, nonPublic: true);

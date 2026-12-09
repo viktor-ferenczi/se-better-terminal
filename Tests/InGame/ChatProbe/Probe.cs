@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -43,6 +44,14 @@ namespace ChatProbe;
 // rowfit            How far the open Side Chat's message texts reach below (+) or
 //                   end above (-) their rows, in pixels, the largest difference:
 //                   "<rows> rows, worst <px> px: <text>" (DIS-0145).
+// window [on|off]   The Side Chat window style, as "<on|off> <opacity>%".
+//                   With on or off, sets and saves it.
+// shadow            Whether the open or passive Side Chat rows use text shadows:
+//                   "True", "False", "mixed" or "0 rows".
+// bounds [reset]    The open Side Chat bounds as "left top width height".
+//                   With reset, restores the default bounds and saves them.
+// bounds L T W H    Sets and saves the bounds for the next opening.
+// scroll            The Side Chat history scroll position and maximum.
 //
 // From setup on, "!probe" sent from any chat is a mod command: the probe
 // takes it in MessageEntered and answers "probe answer" on the HUD.
@@ -146,6 +155,14 @@ public class Probe : IPlugin
                 return "done";
             case "rowfit":
                 return RowFit();
+            case "window":
+                return Window(argument);
+            case "shadow":
+                return Shadow();
+            case "bounds":
+                return Bounds(argument);
+            case "scroll":
+                return Scroll();
             case "global":
                 var select = SideChatSession().GetType().GetMethod("Select", All);
                 var audience = Enum.Parse(select.GetParameters()[0].ParameterType, "Global");
@@ -225,6 +242,131 @@ public class Probe : IPlugin
         return type == null
             ? null
             : MyScreenManager.Screens.LastOrDefault(screen => type.IsInstanceOfType(screen));
+    }
+
+    private static object PassiveSideChat()
+    {
+        var feature = BetterTerminal("ClientPlugin.Comms.CommsFeature");
+        return feature?.GetField("passiveSideChat", All)?.GetValue(null);
+    }
+
+    private static string Window(string argument)
+    {
+        var config = BetterTerminal("ClientPlugin.Config");
+        if (config == null)
+            return "(no Better Terminal)";
+        var current = config.GetField("Current", All).GetValue(null);
+        var style = config.GetProperty("SideChatWindow", All);
+        var opacity = config.GetProperty("SideChatWindowOpacity", All);
+        if (argument == "on" || argument == "off")
+        {
+            style.SetValue(current, argument == "on");
+            var storage = BetterTerminal("ClientPlugin.Settings.ConfigStorage");
+            storage?.GetMethod("Save", All)?.Invoke(null, new[] { current });
+        }
+        var state = (bool)style.GetValue(current) ? "on" : "off";
+        return $"{state} {opacity.GetValue(current)}%";
+    }
+
+    private static string Bounds(string argument)
+    {
+        var side = SideChat();
+        if (side == null)
+            return "(no Side Chat)";
+        if (argument.Length == 0)
+        {
+            var size = (Vector2)side.GetType().GetProperty("Size", All).GetValue(side);
+            var topLeft = (Vector2)
+                side.GetType().GetMethod("GetPositionAbsoluteTopLeft", All).Invoke(side, null);
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} {1} {2} {3}",
+                topLeft.X,
+                topLeft.Y,
+                size.X,
+                size.Y
+            );
+        }
+
+        var config = BetterTerminal("ClientPlugin.Config");
+        if (config == null)
+            return "(no Better Terminal)";
+        var current = config.GetField("Current", All).GetValue(null);
+        if (argument == "reset")
+        {
+            config.GetProperty("SideChatLeft").SetValue(current, -1f);
+            config.GetProperty("SideChatTop").SetValue(current, -1f);
+            config.GetProperty("SideChatWidth").SetValue(current, 0f);
+            config.GetProperty("SideChatHeight").SetValue(current, 0f);
+        }
+        else
+        {
+            var parts = argument.Split(' ');
+            if (parts.Length != 4)
+                return "usage: bounds [reset|left top width height]";
+            config
+                .GetProperty("SideChatLeft")
+                .SetValue(current, float.Parse(parts[0], CultureInfo.InvariantCulture));
+            config
+                .GetProperty("SideChatTop")
+                .SetValue(current, float.Parse(parts[1], CultureInfo.InvariantCulture));
+            config
+                .GetProperty("SideChatWidth")
+                .SetValue(current, float.Parse(parts[2], CultureInfo.InvariantCulture));
+            config
+                .GetProperty("SideChatHeight")
+                .SetValue(current, float.Parse(parts[3], CultureInfo.InvariantCulture));
+        }
+
+        var storage = BetterTerminal("ClientPlugin.Settings.ConfigStorage");
+        storage?.GetMethod("Save", All)?.Invoke(null, new[] { current });
+        return "done";
+    }
+
+    private static string Scroll()
+    {
+        var side = SideChat();
+        if (side == null)
+            return "(no Side Chat)";
+        var scroll = side.GetType().GetField("scroll", All)?.GetValue(side);
+        if (scroll == null)
+            return "(no scroll)";
+        var position = scroll.GetType().GetProperty("ScrollbarVPosition", All).GetValue(scroll);
+        var size = (Vector2)scroll.GetType().GetProperty("Size", All).GetValue(scroll);
+        var content = scroll.GetType().GetProperty("ScrolledControl", All).GetValue(scroll);
+        var contentSize = (Vector2)content.GetType().GetProperty("Size", All).GetValue(content);
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "{0} {1} {2}",
+            position,
+            Math.Max(0f, contentSize.Y - size.Y),
+            size.Y
+        );
+    }
+
+    private static string Shadow()
+    {
+        var side = SideChat() ?? PassiveSideChat();
+        if (side == null)
+            return "(no Side Chat)";
+        var transcript = Descendants(side)
+            .FirstOrDefault(control => control.Name == "BetterSideChatTranscript");
+        var rows = Descendants(transcript)
+            .OfType<MyGuiControlMultilineText>()
+            .Where(control => control.GetType().GetProperty("Entry", All) != null)
+            .ToList();
+        if (rows.Count == 0)
+            return "0 rows";
+        var label = typeof(MyGuiControlMultilineText).GetField("m_label", All);
+        var values = rows
+            .Select(control =>
+            {
+                var rich = label.GetValue(control);
+                return (bool)rich.GetType().GetProperty("ShowTextShadow", All).GetValue(rich);
+            })
+            .Distinct()
+            .ToList();
+        return values.Count == 1 ? values[0].ToString() : "mixed";
     }
 
     private static IEnumerable<string> Transcript()

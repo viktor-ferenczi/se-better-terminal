@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using ClientPlugin.Comms;
 using ClientPlugin.Settings.Elements;
 using ClientPlugin.Settings.Layouts;
 using Sandbox.Graphics.GUI;
@@ -49,6 +50,9 @@ internal class SettingsGenerator
         Name = Config.Current.Title;
         ActiveLayout = new None(() => controls);
         Dialog = new SettingsScreen(Name, OnRecreateControls, size: ActiveLayout.SettingsPanelSize);
+        // The preview belongs to the Side Chat section, not to the generic dialog.
+        if (attributes.Any(info => info.Name == nameof(Config.SideChatWindow)))
+            Dialog.SidePanelFactory = SideChatPreview.Create;
     }
 
     private List<MyGuiControlBase> OnRecreateControls()

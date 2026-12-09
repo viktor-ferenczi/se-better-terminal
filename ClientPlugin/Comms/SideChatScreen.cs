@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using ClientPlugin.Settings;
 using Sandbox;
 using Sandbox.Game.Gui;
 using Sandbox.Game.GUI.HudViewers;
@@ -11,6 +12,7 @@ using Sandbox.Graphics.GUI;
 using VRage.Game;
 using VRage.Game.ModAPI;
 using VRage.Input;
+using VRage.Utils;
 using VRageMath;
 using static ClientPlugin.Comms.CommsSurface;
 
@@ -18,38 +20,34 @@ namespace ClientPlugin.Comms;
 
 internal sealed class SideChatScreen : MyGuiScreenBase
 {
-    // The transcript covers the stock HUD chat (MyGuiScreenHudSpace's chat control).
-    private const float Width = 0.339f / X;
-    private const float HistoryHeight = 0.28f / Y;
+    // Defaults match the stock HUD chat, before any saved resize.
+    private const float DefaultWidth = 0.339f / X;
+    private const float DefaultHistoryHeight = 0.28f / Y;
     private const float Margin = 8;
-    private const float ContentWidth = Width - 2 * Margin;
-
-    // Labels start their glyphs this far right of their position: the font's side bearing.
     private const float TextLeft = Margin - 2;
-    private const float HistoryWidth = ContentWidth - 14;
     private const float ButtonTop = 3;
     private const float HistoryTop = 44;
-    private const float HistoryBottom = HistoryTop + HistoryHeight;
-
-    // The stock chat leaves this strip under its last line. It holds the composer's status line.
     private const float StatusHeight = 17;
-    private const float ComposeTop = HistoryBottom + 2;
     private const float ComposeInset = 8;
     private const float ComposeHeight = 0.032f; // MyGuiScreenChat's textbox height.
-    private const float Height = ComposeTop + ComposeInset + ComposeHeight / Y;
+    private const float DefaultHistoryBottom = HistoryTop + DefaultHistoryHeight;
+    private const float DefaultComposeTop = DefaultHistoryBottom + 2;
+    private const float DefaultHeight = DefaultComposeTop + ComposeInset + ComposeHeight / Y;
+    private const float MinWidth = 200f;
+    private const float MinHeight = 160f;
+    private const float HandleSize = 10f;
+    private const float AuthorStart = 44;
     private const int BackdropAlpha = 26; // 10% of the 8-bit alpha range.
     private const float ButtonSize = 32;
     private const float ButtonStep = 36;
     private const float AvatarSize = 27;
     private const int PeerRefreshFrames = 30;
-    private const int RecentLimit = 24;
 
     private static readonly Color SelectedColor = new(255, 204, 51);
     private static readonly Color UnreadColor = new(0, 229, 255);
     private const string BlankTexture = @"Textures\GUI\Blank.dds";
     private const float DividerX = Margin + 3 * ButtonStep + 2;
     private const float DirectX = DividerX + 9;
-    private const int QuickSlots = (int)((Width - Margin - DirectX) / ButtonStep);
     private static readonly MyGuiControlButton.StyleDefinition SendStyle = new()
     {
         NormalTexture = FitButtonTexture(MyGuiConstants.TEXTURE_BUTTON_SQUARE_SMALL_NORMAL),
@@ -76,18 +74,52 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private readonly MyGuiControlButton send;
     private readonly CommsDraft draft;
     private MyGuiControlScrollablePanel scroll;
+    private CommsSurface content;
+    private MyGuiControlLabel emptyHistory;
+    private readonly List<HistoryRow> historyRows = new();
     private ChatEntry[] shown = Array.Empty<ChatEntry>();
+    private (float Left, float Top, float Right, float Bottom) lastScreen;
     private (long Peer, string Name, string Texture, bool Unread, bool Selected)[] quick =
         Array.Empty<(long, string, string, bool, bool)>();
     private int peerRefreshAge;
     private (SideChatAudience Audience, long Target) displayed;
     private int stateRevision = -1;
+    private bool builtWindow;
+    private int builtHistory;
     private bool changingDraft;
     private bool canSubmit;
     private Action pending;
     private string sendError;
     private float fade = 1f;
+    private float scrollTarget = -1f;
     private bool escaped;
+    private float width;
+    private float height;
+    private float historyHeight;
+    private float historyBottom;
+    private float composeTop;
+    private float contentWidth;
+    private float historyWidth;
+    private int quickSlots;
+    private bool resizing;
+    private ResizeEdge resizeEdge;
+    private (float Left, float Top, float Width, float Height) resizeStart;
+
+    private enum ResizeEdge
+    {
+        None,
+        Left,
+        Right,
+        Top,
+        Bottom,
+    }
+
+    // One rendered message. The clock is a separate control placed beside it.
+    private sealed class HistoryRow
+    {
+        internal CommsPage.SelectableMessage Body;
+        internal InkCenteredLabel Clock;
+    }
 
     // The open composer, for mods that ask whether the chat input is open.
     private static SideChatScreen composer;
@@ -97,19 +129,34 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     private (SideChatAudience Audience, long Target) Selection =>
         composing ? session.Selection : session.PublicSelection;
 
+    private static int HistoryLimit =>
+        Math.Max(24, Math.Min(1000, Config.Current.SideChatHistory));
+
     internal bool IsCurrentSession => state.SideChat == session;
 
     internal SideChatScreen(ChatState state, bool composing = true)
-        : base(GetPanelPosition(), null, Units(Width, Height))
+        : this(state, composing, InitialBounds()) { }
+
+    private SideChatScreen(
+        ChatState state,
+        bool composing,
+        (Vector2 Center, Vector2 Size) bounds
+    )
+        : base(bounds.Center, null, bounds.Size)
     {
         this.composing = composing;
         this.state = state;
         session = state.SideChat;
+        width = bounds.Size.X / X;
+        height = bounds.Size.Y / Y;
+        UpdateMetrics();
+        builtWindow = Config.Current.SideChatWindow;
+        builtHistory = HistoryLimit;
         EnabledBackgroundFade = false;
         CanHideOthers = false;
         DrawMouseCursor = true;
         m_closeOnEsc = true;
-        panel = new CommsSurface(Width, Height) { Name = "BetterSideChat" };
+        panel = new CommsSurface(width, height) { Name = "BetterSideChat" };
         Controls.Add(panel);
 
         for (var index = 0; index < Channels.Length; index++)
@@ -143,8 +190,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             DividerX,
             ButtonTop + 5
         );
-        direct = panel.Block(DirectX, ButtonTop, QuickSlots * ButtonStep, ButtonSize);
-        history = panel.Block(0, HistoryTop, Width, HistoryHeight);
+        direct = panel.Block(DirectX, ButtonTop, quickSlots * ButtonStep, ButtonSize);
+        history = panel.Block(0, HistoryTop, width, historyHeight);
         history.Name = "BetterSideChatTranscript";
 
         if (!composing)
@@ -153,8 +200,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         recipient = panel.Label(
             "",
             TextLeft,
-            HistoryBottom - StatusHeight,
-            ContentWidth,
+            historyBottom - StatusHeight,
+            contentWidth,
             0.65f,
             "White"
         );
@@ -165,7 +212,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var inset = ComposeInset * Y * aspect;
         var gap = inset / 2;
         var sendSize = new Vector2(ComposeHeight * aspect, ComposeHeight);
-        var draftWidth = Width * X - 2 * inset - gap - sendSize.X;
+        var draftWidth = width * X - 2 * inset - gap - sendSize.X;
         draft = panel.Put(
             new CommsDraft(
                 new Vector2(draftWidth, ComposeHeight),
@@ -173,7 +220,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 HudOpacity
             ),
             inset / X,
-            ComposeTop
+            composeTop
         );
         draft.Name = "BetterSideChatDraft";
         draft.TextChanged += box =>
@@ -193,7 +240,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                 Size = sendSize,
             },
             (inset + draftWidth + gap) / X,
-            ComposeTop
+            composeTop
         );
         send.Icon = ChatArt.SendIcon();
         send.ShowTooltipWhenDisabled = true;
@@ -205,7 +252,13 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         shortcuts.AddToolTip("Previous Channel Tab: Ctrl+PageUp");
         shortcuts.AddToolTip("Next Channel Tab: Ctrl+PageDown");
         send.SetToolTip(shortcuts);
-        feedback = panel.Label("", TextLeft, HistoryBottom - StatusHeight, ContentWidth, 0.62f);
+        feedback = panel.Label(
+            "",
+            TextLeft,
+            historyBottom - StatusHeight,
+            contentWidth,
+            0.62f
+        );
         feedback.Name = "BetterSideChatFeedback";
 
         Refresh();
@@ -215,14 +268,260 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         MyHud.Chat.ChatOpened();
     }
 
-    private static Vector2 GetPanelPosition()
+    private static (Vector2 Center, Vector2 Size) InitialBounds()
+    {
+        var bounds = SavedBounds();
+        return (
+            new Vector2(bounds.Left + bounds.Width / 2f, bounds.Top + bounds.Height / 2f),
+            new Vector2(bounds.Width, bounds.Height)
+        );
+    }
+
+    private static (float Left, float Top, float Width, float Height) SavedBounds()
+    {
+        var defaultSize = new Vector2(DefaultWidth * X, DefaultHeight * Y);
+        var defaultTopLeft = DefaultTopLeft();
+        var left = Config.Current.SideChatLeft;
+        var top = Config.Current.SideChatTop;
+        var width = Config.Current.SideChatWidth;
+        var height = Config.Current.SideChatHeight;
+        if (left < -0.5f || top < -0.5f || width <= 0f || height <= 0f)
+        {
+            left = defaultTopLeft.X;
+            top = defaultTopLeft.Y;
+            width = defaultSize.X;
+            height = defaultSize.Y;
+        }
+
+        return ClampBounds(left, top, width, height);
+    }
+
+    private static (float Left, float Top, float Right, float Bottom) FullscreenBounds()
+    {
+        var gui = MyGuiManager.GetSafeGuiRectangle();
+        var full = MyGuiManager.GetFullscreenRectangle();
+        return (
+            (full.Left - gui.Left) / (float)gui.Width,
+            (full.Top - gui.Top) / (float)gui.Height,
+            (full.Right - gui.Left) / (float)gui.Width,
+            (full.Bottom - gui.Top) / (float)gui.Height
+        );
+    }
+
+    private static (float Left, float Top, float Width, float Height) ClampBounds(
+        float left,
+        float top,
+        float width,
+        float height
+    )
+    {
+        var screen = FullscreenBounds();
+        width = MathHelper.Clamp(width, MinWidth * X, screen.Right - screen.Left);
+        height = MathHelper.Clamp(height, MinHeight * Y, screen.Bottom - screen.Top);
+        left = MathHelper.Clamp(left, screen.Left, screen.Right - width);
+        top = MathHelper.Clamp(top, screen.Top, screen.Bottom - height);
+        return (left, top, width, height);
+    }
+
+    private static Vector2 DefaultTopLeft()
     {
         // The bottom left corner of the stock HUD chat, as MyGuiScreenHudSpace.Draw places it.
         var hud = new Vector2(0.014f, 0.81f);
         var corner =
             MyGuiScreenHudBase.ConvertHudToNormalizedGuiPosition(ref hud)
             + new Vector2(0.002f, -0.07f);
-        return corner + Units(Width / 2, Height / 2 - HistoryBottom);
+        return corner - Units(0, DefaultHistoryBottom);
+    }
+
+    private void UpdateMetrics()
+    {
+        historyHeight = height - HistoryTop - 2f - ComposeInset - ComposeHeight / Y;
+        historyBottom = HistoryTop + historyHeight;
+        composeTop = historyBottom + 2f;
+        contentWidth = width - 2f * Margin;
+        historyWidth = contentWidth - 14f;
+        quickSlots = Math.Max(1, (int)((width - Margin - DirectX) / ButtonStep));
+    }
+
+    private (float Left, float Top, float Width, float Height) CurrentBounds()
+    {
+        var size = Size ?? Units(width, height);
+        var topLeft = GetPositionAbsoluteTopLeft();
+        return (topLeft.X, topLeft.Y, size.X, size.Y);
+    }
+
+    // Geometry only, so a drag can resize without rebuilding the transcript.
+    private void ApplyBounds(float left, float top, float newWidth, float newHeight)
+    {
+        var bounds = ClampBounds(left, top, newWidth, newHeight);
+        Size = new Vector2(bounds.Width, bounds.Height);
+        m_position = new Vector2(
+            bounds.Left + bounds.Width / 2f,
+            bounds.Top + bounds.Height / 2f
+        );
+        width = bounds.Width / X;
+        height = bounds.Height / Y;
+        UpdateMetrics();
+        LayoutControls();
+    }
+
+    // Once the drag ends, rebuild the rows and the peer strip for the new width.
+    private void CommitBounds()
+    {
+        quick = Array.Empty<(long, string, string, bool, bool)>();
+        direct.Controls.Clear();
+        BuildHistory(shown, stayAtEnd: true);
+        UpdateUnread();
+    }
+
+    private void LayoutControls()
+    {
+        panel.SetSize(width, height);
+        direct.SetSize(quickSlots * ButtonStep, ButtonSize);
+        panel.Move(direct, DirectX, ButtonTop);
+        history.SetSize(width, historyHeight);
+        panel.Move(history, 0f, HistoryTop);
+        // Keep the viewport with the window while a drag changes its size.
+        if (scroll != null)
+            scroll.Size = Units(width - 8, historyHeight - StatusHeight);
+        if (!composing)
+            return;
+
+        recipient.SetMaxWidth(Units(contentWidth, 0f).X);
+        panel.Move(recipient, TextLeft, historyBottom - StatusHeight);
+        feedback.SetMaxWidth(Units(contentWidth, 0f).X);
+        panel.Move(feedback, TextLeft, historyBottom - StatusHeight);
+
+        var guiPixels = MyGuiManager.GetScreenSizeFromNormalizedSize(Vector2.One);
+        var aspect = guiPixels.Y / guiPixels.X;
+        var inset = ComposeInset * Y * aspect;
+        var gap = inset / 2f;
+        var sendSize = new Vector2(ComposeHeight * aspect, ComposeHeight);
+        var draftWidth = width * X - 2f * inset - gap - sendSize.X;
+        draft.Size = new Vector2(draftWidth, ComposeHeight);
+        panel.Move(draft, inset / X, composeTop);
+        send.Size = sendSize;
+        panel.Move(send, (inset + draftWidth + gap) / X, composeTop);
+    }
+
+    private void SaveBounds()
+    {
+        var bounds = CurrentBounds();
+        Config.Current.SideChatLeft = bounds.Left;
+        Config.Current.SideChatTop = bounds.Top;
+        Config.Current.SideChatWidth = bounds.Width;
+        Config.Current.SideChatHeight = bounds.Height;
+        ConfigStorage.Save(Config.Current);
+        CommsFeature.InvalidatePassiveSideChat();
+    }
+
+    private bool HandleResize()
+    {
+        if (!composing || !Config.Current.SideChatWindow || !Config.Current.SideChatResize)
+            return false;
+
+        var input = MyInput.Static;
+        if (resizing)
+        {
+            if (input.IsMouseReleased(MyMouseButtonsEnum.Left))
+            {
+                resizing = false;
+                CommitBounds();
+                SaveBounds();
+                return true;
+            }
+
+            var mouse = MyGuiManager.MouseCursorPosition;
+            var start = resizeStart;
+            var screen = FullscreenBounds();
+            var minWidth = MinWidth * X;
+            var minHeight = MinHeight * Y;
+            var left = start.Left;
+            var top = start.Top;
+            var width = start.Width;
+            var height = start.Height;
+            switch (resizeEdge)
+            {
+                case ResizeEdge.Left:
+                    left = Math.Max(
+                        screen.Left,
+                        Math.Min(mouse.X, start.Left + start.Width - minWidth)
+                    );
+                    width = start.Left + start.Width - left;
+                    break;
+                case ResizeEdge.Right:
+                    width = Math.Max(
+                        minWidth,
+                        Math.Min(screen.Right - start.Left, mouse.X - start.Left)
+                    );
+                    break;
+                case ResizeEdge.Top:
+                    top = Math.Max(
+                        screen.Top,
+                        Math.Min(mouse.Y, start.Top + start.Height - minHeight)
+                    );
+                    height = start.Top + start.Height - top;
+                    break;
+                case ResizeEdge.Bottom:
+                    height = Math.Max(
+                        minHeight,
+                        Math.Min(screen.Bottom - start.Top, mouse.Y - start.Top)
+                    );
+                    break;
+            }
+
+            ApplyBounds(left, top, width, height);
+            return true;
+        }
+
+        if (!input.IsNewMousePressed(MyMouseButtonsEnum.Left))
+            return false;
+        var edge = EdgeAt(MyGuiManager.MouseCursorPosition);
+        if (edge == ResizeEdge.None)
+            return false;
+        resizing = true;
+        resizeEdge = edge;
+        resizeStart = CurrentBounds();
+        return true;
+    }
+
+    private ResizeEdge EdgeAt(Vector2 mouse)
+    {
+        var bounds = CurrentBounds();
+        var handle = Units(HandleSize, HandleSize);
+        var right = bounds.Left + bounds.Width;
+        var bottom = bounds.Top + bounds.Height;
+        if (
+            mouse.X < bounds.Left - handle.X
+            || mouse.X > right + handle.X
+            || mouse.Y < bounds.Top - handle.Y
+            || mouse.Y > bottom + handle.Y
+        )
+            return ResizeEdge.None;
+
+        var leftDistance = Math.Abs(mouse.X - bounds.Left);
+        var rightDistance = Math.Abs(mouse.X - right);
+        var topDistance = Math.Abs(mouse.Y - bounds.Top);
+        var bottomDistance = Math.Abs(mouse.Y - bottom);
+        if (
+            leftDistance <= handle.X
+            && leftDistance <= rightDistance
+            && leftDistance <= topDistance
+            && leftDistance <= bottomDistance
+        )
+            return ResizeEdge.Left;
+        if (
+            rightDistance <= handle.X
+            && rightDistance <= leftDistance
+            && rightDistance <= topDistance
+            && rightDistance <= bottomDistance
+        )
+            return ResizeEdge.Right;
+        if (topDistance <= handle.Y && topDistance <= bottomDistance)
+            return ResizeEdge.Top;
+        if (bottomDistance <= handle.Y)
+            return ResizeEdge.Bottom;
+        return ResizeEdge.None;
     }
 
     public override string GetFriendlyName() => "Better Side Chat";
@@ -245,6 +544,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             action?.Invoke();
             Refresh();
         }
+        AnimateScroll();
         return true;
     }
 
@@ -253,6 +553,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         var input = MyInput.Static;
         var shift = input.IsAnyShiftKeyPressed();
         var control = input.IsAnyCtrlKeyPressed();
+        if (HandleResize())
+            return;
         // Escape leaves the chat and hides it; Enter on an empty input leaves
         // it up until it fades, like the stock HUD chat.
         if (input.IsNewKeyPressed(MyKeys.Escape))
@@ -287,6 +589,12 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                         CloseScreenNow();
                     return;
                 }
+            }
+            var pageUp = input.IsNewKeyPressed(MyKeys.PageUp);
+            if (draft.HasFocus && !control && !shift && (pageUp || input.IsNewKeyPressed(MyKeys.PageDown)))
+            {
+                ScrollHistory(pageUp ? -1 : 1);
+                return;
             }
             var older = input.IsNewKeyPressed(MyKeys.Up);
             if (
@@ -402,6 +710,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     public override bool CloseScreen(bool isUnloading = false)
     {
+        resizing = false;
         if (!base.CloseScreen(isUnloading))
             return false;
         if (escaped)
@@ -428,33 +737,68 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private void DrawBackdrop(float alpha)
     {
-        var height =
+        if (Config.Current.SideChatWindow)
+        {
+            DrawWindow(0f, draft?.Visible == true ? height : historyBottom, alpha);
+            return;
+        }
+
+        var backdropHeight =
             draft?.Visible == true
-                ? (ComposeTop + ComposeInset) * Y + ComposeHeight
-                : HistoryBottom * Y;
+                ? (composeTop + ComposeInset) * Y + ComposeHeight
+                : historyBottom * Y;
         MyGuiManager.DrawSpriteBatch(
             BlankTexture,
             GetPositionAbsoluteTopLeft(),
-            new Vector2(Width * X, height),
+            new Vector2(width * X, backdropHeight),
             new Color(16, 26, 32, (int)Math.Round(BackdropAlpha * alpha)),
             TopLeft
         );
     }
 
+    // A clean window behind the passive transcript and the open composer.
+    private void DrawWindow(float top, float bottom, float alpha)
+    {
+        if (alpha <= 0f || bottom <= top)
+            return;
+        SideChatWindow.Draw(
+            GetPositionAbsoluteTopLeft() + Units(0, top),
+            Units(width, bottom - top),
+            alpha
+        );
+    }
+
     internal void DrawPassive()
     {
-        m_position = GetPanelPosition();
+        // A resolution, aspect or safe-area change moves the saved bounds.
+        var screen = FullscreenBounds();
+        if (screen != lastScreen)
+        {
+            lastScreen = screen;
+            var bounds = SavedBounds();
+            ApplyBounds(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+        }
         Refresh();
         // Outside compose mode the strip shows only while a whisper or another tab is unread.
         // Draw the transcript alone otherwise: a visibility change on the
         // strip would not reach a panel that is drawn without being updated.
-        // Like the stock HUD chat, the closed panel has no backdrop, and
-        // the transcript fades out a while after the last message.
+        // With the window off, the closed panel has no backdrop, like the stock
+        // chat, and the transcript fades out a while after the last message.
         fade = state.TranscriptHidden
             ? 0f
             : HudFade.Next(fade, state.IdleMilliseconds, MyHudControlChat.FADE_OUT_TIME);
         var strip =
             quick.Any(slot => slot.Unread) || channelButtons.Any(tab => tab.HasUnreadBorder);
+        var historyVisible = fade > 0f && shown.Length > 0;
+        if (Config.Current.SideChatWindow && (strip || historyVisible))
+        {
+            var top = strip ? 0f : HistoryTop - 4f;
+            var bottom =
+                historyVisible
+                    ? historyBottom - StatusHeight + 4f
+                    : ButtonTop + ButtonSize + 4f;
+            DrawWindow(top, bottom, historyVisible ? fade : 1f);
+        }
         if (strip)
             foreach (var control in panel.Controls.GetVisibleControls())
                 if (control != history)
@@ -463,9 +807,42 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             history.Draw(fade, fade);
     }
 
+    private void DrawResizeHandles()
+    {
+        if (!composing || !Config.Current.SideChatWindow || !Config.Current.SideChatResize)
+            return;
+
+        var bounds = CurrentBounds();
+        var handleColor = Config.Current.SideChatBorder
+            ? Config.Current.SideChatBorderColor
+            : new Color(200, 210, 215);
+        var hover = EdgeAt(MyGuiManager.MouseCursorPosition) != ResizeEdge.None;
+        var alpha = (int)Math.Round(
+            (hover ? 245f : 225f) * Math.Max(0.45f, Config.Current.SideChatWindowOpacity / 100f)
+        );
+        var ink = new Color(handleColor.R, handleColor.G, handleColor.B, alpha);
+        var horizontal = MyGuiManager.GetNormalizedSizeFromScreenSize(new Vector2(28, 4));
+        var vertical = MyGuiManager.GetNormalizedSizeFromScreenSize(new Vector2(4, 28));
+        var centerX = bounds.Left + bounds.Width / 2f;
+        var centerY = bounds.Top + bounds.Height / 2f;
+
+        void Grip(float x, float y, Vector2 size) =>
+            MyGuiManager.DrawRectangle(
+                new Vector2(x - size.X / 2f, y - size.Y / 2f),
+                size,
+                ink
+            );
+
+        Grip(centerX, bounds.Top + horizontal.Y / 2f, horizontal);
+        Grip(centerX, bounds.Top + bounds.Height - horizontal.Y / 2f, horizontal);
+        Grip(bounds.Left + vertical.X / 2f, centerY, vertical);
+        Grip(bounds.Left + bounds.Width - vertical.X / 2f, centerY, vertical);
+    }
+
     public override bool Draw()
     {
         DrawBackdrop(m_transitionAlpha);
+        DrawResizeHandles();
         var drawn = base.Draw();
         if (
             drawn
@@ -542,10 +919,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             .Concat(state.NearbyPlayers())
             .ToHashSet();
         var strip = session.Strip(present);
-        var spare = QuickSlots - Math.Min(QuickSlots, strip.Count(unread.Contains));
+        var spare = quickSlots - Math.Min(quickSlots, strip.Count(unread.Contains));
         var next = strip
             .Where(peer => unread.Contains(peer) || spare-- > 0)
-            .Take(QuickSlots)
+            .Take(quickSlots)
             .Select(peer =>
                 (
                     Peer: peer,
@@ -657,13 +1034,29 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     {
         var selection = Selection;
         var changedAudience = displayed != selection;
-        if (changedAudience || stateRevision != state.Revision)
+        var window = Config.Current.SideChatWindow;
+        var changedWindow = window != builtWindow;
+        if (changedWindow)
+            builtWindow = window;
+        var history = HistoryLimit;
+        var changedHistory = history != builtHistory;
+        if (changedHistory)
+            builtHistory = history;
+        if (changedAudience || changedWindow || changedHistory || stateRevision != state.Revision)
         {
             var (audience, target) = selection;
             var entries = state.SideConversation(GameChannel(audience), target);
-            var latest = entries.Reverse().Take(RecentLimit).Reverse().ToArray();
-            if (scroll == null || changedAudience || !shown.SequenceEqual(latest))
-                BuildHistory(latest, stayAtEnd: changedAudience);
+            var latest = entries.Reverse().Take(history).Reverse().ToArray();
+            if (scroll == null || changedAudience || changedWindow || changedHistory)
+                BuildHistory(latest, stayAtEnd: true);
+            else if (!shown.SequenceEqual(latest))
+            {
+                var overlap = HistoryOverlap(shown, latest);
+                if (overlap < 0 || overlap == latest.Length)
+                    BuildHistory(latest, stayAtEnd: false);
+                else
+                    AppendHistory(latest, overlap);
+            }
             UpdateUnread();
             displayed = selection;
             stateRevision = state.Revision;
@@ -672,71 +1065,197 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         else if (++peerRefreshAge >= PeerRefreshFrames)
             UpdateUnread();
         UpdateChannelButtons();
+        ApplyScrollbarColor();
         if (composing)
             UpdateComposer();
     }
 
+    private void ApplyScrollbarColor()
+    {
+        if (scroll == null)
+            return;
+        var bar = Config.Current.SideChatScrollbarColor;
+        scroll.ColorMask = new Color(bar.R, bar.G, bar.B, 255).ToVector4();
+    }
+
+    private void ScrollHistory(int direction)
+    {
+        if (scroll == null)
+            return;
+        var page = scroll.Size.Y * 0.5f;
+        var max = Math.Max(0f, scroll.ScrolledControl.Size.Y - scroll.Size.Y);
+        scrollTarget = MathHelper.Clamp(
+            scroll.ScrollbarVPosition + direction * page,
+            0f,
+            max
+        );
+    }
+
+    private void AnimateScroll()
+    {
+        if (scrollTarget < 0f || scroll == null)
+            return;
+        var current = scroll.ScrollbarVPosition;
+        var next = MathHelper.Lerp(current, scrollTarget, 0.35f);
+        if (Math.Abs(next - scrollTarget) < 0.001f)
+        {
+            next = scrollTarget;
+            scrollTarget = -1f;
+        }
+        scroll.SetVerticalScrollbarValue(next);
+    }
+
     private void BuildHistory(ChatEntry[] messages, bool stayAtEnd)
     {
+        scrollTarget = -1f;
         var oldY = scroll?.ScrollbarVPosition ?? 0;
+        var showTextShadow = !Config.Current.SideChatWindow;
         var wasAtEnd =
             scroll == null || scroll.ScrolledControl.Size.Y - scroll.Size.Y - oldY < 0.005f;
         shown = messages;
-        var rows = new List<(CommsPage.SelectableMessage Body, string Time)>();
         var lineHeight = CommsPage.SelectableMessage.NativeLineHeight;
-        const float authorStart = 44;
+        historyRows.Clear();
         foreach (var entry in messages)
+            historyRows.Add(CreateRow(entry, lineHeight, showTextShadow));
+
+        var viewHeight = historyHeight - StatusHeight;
+        content = new CommsSurface(historyWidth, viewHeight);
+        foreach (var row in historyRows)
         {
-            var name =
-                entry.Sender != 0 && entry.Sender == state.OwnIdentity ? "You" : entry.Author;
-            var body = new CommsPage.SelectableMessage(
-                entry,
-                HistoryWidth - 5 - Margin,
-                () => { },
-                "",
-                name + ": ",
-                CommsPage.AuthorColor(entry.Author ?? name),
-                lineHeight,
-                showTextShadow: true,
-                firstLineInset: (authorStart - Margin) * X
-            );
-            rows.Add((body, entry.Timestamp.ToLocalTime().ToString("HH:mm")));
+            content.Controls.Add(row.Body);
+            content.Controls.Add(row.Clock);
         }
-        var rowsHeight = rows.Sum(row => row.Body.Size.Y / Y);
-        const float viewHeight = HistoryHeight - StatusHeight;
-        var content = new CommsSurface(HistoryWidth, Math.Max(viewHeight, 5 + rowsHeight));
-        var y = content.Size.Y / Y - rowsHeight;
-        rowBounds.Clear();
-        foreach (var (body, time) in rows)
-        {
-            content.Put(body, Margin, y);
-            rowBounds.Add((body.Entry, y * Y, y * Y + body.Size.Y));
-            var clock = new InkCenteredLabel(
-                time,
-                0.57f,
-                new Color(154, 182, 197),
-                (authorStart - Margin - 4) * X,
-                body
-            );
-            // The time starts at the left edge of the buttons and the composer.
-            clock.PutAt(content, Margin + clock.Size.X / X / 2, y + body.FirstLineInkCenter / Y);
-            y += body.Size.Y / Y;
-        }
-        if (composing && rows.Count == 0)
-            content.Label(
+        emptyHistory = null;
+        history.Controls.Clear();
+        scroll = history.Scroll(content, 0, 0, width - 8, viewHeight);
+        LayoutRows();
+        if (composing && historyRows.Count == 0)
+            emptyHistory = content.Label(
                 EmptyText(),
                 TextLeft,
                 viewHeight - 20,
-                HistoryWidth - 20 - Margin,
+                historyWidth - 20 - Margin,
                 0.63f
             );
-
-        history.Controls.Clear();
-        scroll = history.Scroll(content, 0, 0, Width - 8, viewHeight);
+        ApplyScrollbarColor();
         if (wasAtEnd || stayAtEnd)
             scroll.SetVerticalScrollbarValue(float.MaxValue);
         else
             scroll.SetVerticalScrollbarValue(oldY);
+    }
+
+    // Adds only the rows a new message needs. The common case costs one row,
+    // not the whole transcript, and drops the oldest row at the limit.
+    private void AppendHistory(ChatEntry[] latest, int overlap)
+    {
+        var showTextShadow = !Config.Current.SideChatWindow;
+        var oldY = scroll.ScrollbarVPosition;
+        var wasAtEnd =
+            scroll.ScrolledControl.Size.Y - scroll.Size.Y - oldY < 0.005f;
+        var removed = 0f;
+        var drop = historyRows.Count - overlap;
+        for (var index = 0; index < drop; index++)
+        {
+            var row = historyRows[index];
+            content.Controls.Remove(row.Body);
+            content.Controls.Remove(row.Clock);
+            removed += row.Body.Size.Y;
+        }
+        if (drop > 0)
+            historyRows.RemoveRange(0, drop);
+        if (emptyHistory != null)
+        {
+            content.Controls.Remove(emptyHistory);
+            emptyHistory = null;
+        }
+
+        var lineHeight = CommsPage.SelectableMessage.NativeLineHeight;
+        for (var index = overlap; index < latest.Length; index++)
+        {
+            var row = CreateRow(latest[index], lineHeight, showTextShadow);
+            content.Controls.Add(row.Body);
+            content.Controls.Add(row.Clock);
+            historyRows.Add(row);
+        }
+        shown = latest;
+        LayoutRows();
+        if (wasAtEnd)
+            scroll.SetVerticalScrollbarValue(float.MaxValue);
+        else
+            scroll.SetVerticalScrollbarValue(Math.Max(0f, oldY - removed));
+    }
+
+    private HistoryRow CreateRow(ChatEntry entry, float lineHeight, bool showTextShadow)
+    {
+        var name = entry.Sender != 0 && entry.Sender == state.OwnIdentity ? "You" : entry.Author;
+        var body = new CommsPage.SelectableMessage(
+            entry,
+            historyWidth - 5 - Margin,
+            () => { },
+            "",
+            name + ": ",
+            CommsPage.AuthorColor(entry.Author ?? name),
+            lineHeight,
+            showTextShadow: showTextShadow,
+            firstLineInset: (AuthorStart - Margin) * X
+        );
+        var clock = new InkCenteredLabel(
+            entry.Timestamp.ToLocalTime().ToString("HH:mm"),
+            0.57f,
+            new Color(154, 182, 197),
+            (AuthorStart - Margin - 4) * X,
+            body
+        );
+        return new HistoryRow { Body = body, Clock = clock };
+    }
+
+    // Positions every row for the current content height. The rows are
+    // bottom-aligned while they fit and scroll from the top once they do not.
+    private void LayoutRows()
+    {
+        var viewHeight = historyHeight - StatusHeight;
+        var rowsHeight = historyRows.Sum(row => row.Body.Size.Y / Y);
+        var height = Math.Max(viewHeight, 5 + rowsHeight);
+        content.Size = Units(historyWidth, height);
+        var y = height - rowsHeight;
+        rowBounds.Clear();
+        foreach (var row in historyRows)
+        {
+            var body = row.Body;
+            body.Position = Units(Margin, y) - content.Size / 2f;
+            body.OriginAlign = TopLeft;
+            rowBounds.Add((body.Entry, y * Y, y * Y + body.Size.Y));
+            row.Clock.Position =
+                Units(Margin + row.Clock.Size.X / X / 2, y + body.FirstLineInkCenter / Y)
+                - content.Size / 2f;
+            row.Clock.OriginAlign =
+                MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER;
+            y += body.Size.Y / Y;
+        }
+    }
+
+    // How many rows at the start of latest continue the end of shown.
+    // New messages append, so the newest alignment is one of the first few.
+    private static int HistoryOverlap(ChatEntry[] shown, ChatEntry[] latest)
+    {
+        var first = Math.Max(0, shown.Length - latest.Length);
+        var last = Math.Min(shown.Length - 1, first + 32);
+        for (var offset = first; offset <= last; offset++)
+        {
+            var length = shown.Length - offset;
+            var same = true;
+            for (var index = 0; index < length; index++)
+            {
+                if (!shown[offset + index].Equals(latest[index]))
+                {
+                    same = false;
+                    break;
+                }
+            }
+            if (same)
+                return length;
+        }
+        return -1;
     }
 
     private string EmptyText() =>

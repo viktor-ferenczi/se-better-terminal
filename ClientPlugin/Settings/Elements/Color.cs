@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Reflection;
 using ClientPlugin.Settings.Tools;
 using Sandbox.Graphics.GUI;
+using Sandbox.Graphics.Gui;
 using VRage.Game;
 using VRageMath;
 
@@ -35,11 +37,12 @@ internal class ColorAttribute : Attribute, IElement
 
         var sample = new MyGuiControlButton(visualStyle: MyGuiControlButtonStyleEnum.SquareSmall)
         {
-            CanHaveFocus = false,
+            CanHaveFocus = true,
             BorderColor = defaultColor,
             BorderEnabled = true,
             BorderSize = 20,
         };
+        sample.SetToolTip("Click to open the color picker.");
 
         var textBox = new MyGuiControlTextbox(
             defaultText: defaultColorHex,
@@ -50,6 +53,36 @@ internal class ColorAttribute : Attribute, IElement
         };
 
         originalBorderColor = textBox.BorderColor;
+
+        void ApplyColor(Color color)
+        {
+            sample.BorderColor = color;
+            var text = HasAlpha ? color.ToHexStringRgba() : color.ToHexStringRgb();
+            if (text != textBox.Text)
+                textBox.Text = text;
+            if (color != PropertyGetter())
+                PropertySetter(color);
+        }
+
+        void OpenColorPicker()
+        {
+            var dialog = new MyGuiScreenDialogColor(MyCommonTexts.DialogAmount_SetValueCaption);
+            // The dialog exposes no public setter for its color, so read the
+            // private picker field. If a game update renames m_color this
+            // lookup returns null: the dialog still opens and applies the
+            // confirmed color, only the initial color is left at its default.
+            // Check MyGuiScreenDialogColor in the game code when that happens.
+            var field = typeof(MyGuiScreenDialogColor).GetField(
+                "m_color",
+                BindingFlags.Instance | BindingFlags.NonPublic
+            );
+            if (field?.GetValue(dialog) is MyGuiControlColor control)
+                control.SetColor(PropertyGetter());
+            dialog.OnConfirmed += (r, g, b) => ApplyColor(new Color(r, g, b));
+            MyGuiSandbox.AddScreen(dialog);
+        }
+
+        sample.ButtonClicked += _ => OpenColorPicker();
 
         textBox.TextChanged += box =>
         {

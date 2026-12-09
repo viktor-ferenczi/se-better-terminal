@@ -12,6 +12,9 @@ The configuration allows for:
 - **Turning each feature ON/OFF** individually, including each context menu item category.
 - Choosing the **double-click action** for block list items.
 - Turning the **ship organizer** ON/OFF and choosing whether names start with the ship's name.
+- Choosing between the stock **shadowed text** and a **semi-transparent window** for Side Chat,
+  and setting the window's opacity, border, colors, scrollbar, rounded corners, size, position
+  and history length. Resizing is off by default and has to be enabled.
 
 The configuration can be changed at any time without restarting the game.
 

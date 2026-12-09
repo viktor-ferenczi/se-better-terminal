@@ -20,6 +20,10 @@ internal static class ChatArt
     private static string planeTexture;
     private static string dotTexture;
     private static string dotSpacerTexture;
+    private static readonly string[] fillCorners = new string[4];
+    private static readonly string[] borderCorners = new string[4];
+
+    internal const int RoundedCornerRadius = 10;
 
     // Both the generated fallback and Steam RGBA pass through this mask.
     // Keep the outline inside the same rounded shape as the image.
@@ -101,6 +105,76 @@ internal static class ChatArt
 
         // The render thread registers generated textures asynchronously.
         return NativeIcon(planeTexture, 26);
+    }
+
+    internal static string RoundedCorner(bool border, int corner)
+    {
+        var corners = border ? borderCorners : fillCorners;
+        if (corners[corner] == null)
+            corners[corner] = CreateRoundedCorner(border, corner);
+        return corners[corner];
+    }
+
+    private static string CreateRoundedCorner(bool border, int corner)
+    {
+        const int radius = RoundedCornerRadius;
+        var pixels = new byte[radius * radius * 4];
+        for (var y = 0; y < radius; y++)
+        for (var x = 0; x < radius; x++)
+        {
+            var covered = 0;
+            for (var sy = 0; sy < 4; sy++)
+            for (var sx = 0; sx < 4; sx++)
+            {
+                var px = x + (sx + 0.5f) / 4f;
+                var py = y + (sy + 0.5f) / 4f;
+                float dx;
+                float dy;
+                switch (corner)
+                {
+                    case 1: // top right
+                        dx = px;
+                        dy = radius - py;
+                        break;
+                    case 2: // bottom left
+                        dx = radius - px;
+                        dy = py;
+                        break;
+                    case 3: // bottom right
+                        dx = px;
+                        dy = py;
+                        break;
+                    default: // top left
+                        dx = radius - px;
+                        dy = radius - py;
+                        break;
+                }
+
+                var distance = (float)Math.Sqrt(dx * dx + dy * dy);
+                var inside = distance <= radius;
+                if (border ? inside && distance >= radius - 1f : inside)
+                    covered++;
+            }
+
+            if (covered > 0)
+                WritePixel(pixels, (y * radius + x) * 4, Color.White, covered / 16f);
+        }
+
+        var name =
+            "BetterChatRounded"
+            + (border ? "Border" : "Fill")
+            + corner
+            + "-"
+            + Guid.NewGuid().ToString("N");
+        MyRenderProxy.CreateGeneratedTexture(
+            name,
+            radius,
+            radius,
+            MyGeneratedTextureType.RGBA,
+            data: pixels,
+            generateMipmaps: false
+        );
+        return name;
     }
 
     internal static string UnreadDot()
