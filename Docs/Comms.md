@@ -11,8 +11,10 @@ Open **Terminal → Comms** for the full view. With **Open direct messages with
 Interact** enabled, a reachable player gets the game's yellow interaction
 outline. Press the game's Interact binding to open their private conversation.
 Comms settings choose the full view's opening conversation, transcript layout,
+Comms settings choose the full view's opening conversation, transcript layout,
 GPS sharing, local history, the send shortcut and which Side Chat tabs show
-server messages. Enter is the send default for
+server messages. Side Chat's window style and opacity are in Better Terminal's
+**Side Chat Appearance** settings. Enter is the send default for
 fresh settings. If you used standalone Better Chat, disable that plugin and keep
 your existing chat settings and history.
 
@@ -60,6 +62,22 @@ do not mark their replies, so Side Chat takes any such message that arrives
 within 10 seconds of your latest command as its reply. The same replies appear
 below the command in **Terminal → Comms**, where the other server messages stay
 in Global.
+
+By default the Side Chat transcript uses the stock shadowed-text look. Turn on
+**Side Chat window** in Better Terminal's **Side Chat Appearance** settings to
+draw the passive transcript and the open composer on a semi-transparent window
+instead; **Window opacity** sets how much of the game shows through. The window
+fades with the passive transcript. The window is off by default; its opacity
+slider spans 20% to 100%.
+
+Turn on **Enable resizing**, then drag the left, right, top or bottom edge of
+the open Side Chat to resize it. Its position and size are saved. **Show window
+border** turns the border off; **Window background**, **Window border** and
+**Scrollbar** set their colors. **Rounded corners** switches the window to rounded
+corners. Resizing is off by default; rounded corners are on by default.
+
+**History messages** sets how many recent messages Side Chat keeps in the
+transcript; the default is 192.
 
 Commands work in every Side Chat tab. Mods see them first, as in the stock
 chat. A command sent from Nearby or a whisper goes to the server alone, never
@@ -149,9 +167,12 @@ Terminal → Comms with that player selected when available in its roster.
 When Better Quick Chat is off, either binding opens Better Comms if enabled.
 With both surfaces off or without a reachable player, Interact works as usual.
 
-The Side Chat backdrop is fixed at 10%, the previous default. It shows only
-in compose mode, from the strip to the bottom of the compose row. The closed
-panel has no backdrop, like the stock chat, and relies on shadowed text. The text and icon foregrounds draw at their normal opacity
+With **Side Chat window** off, the Side Chat backdrop is fixed at 10%, the
+previous default. It shows only in compose mode, from the strip to the bottom
+of the compose row. The closed panel has no backdrop, like the stock chat, and
+relies on shadowed text. With the window on, the passive transcript and the
+open composer use the semi-transparent window at the configured opacity, and
+the transcript text has no shadow. The text and icon foregrounds draw at their normal opacity
 once the screen transition settles. The channel button backgrounds and
 composer use the game's HUD background opacity, with the composer's native
 textbox textures.

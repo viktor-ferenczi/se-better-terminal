@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -6,6 +7,7 @@ using ClientPlugin.Comms;
 using ClientPlugin.Logic;
 using ClientPlugin.Settings;
 using ClientPlugin.Settings.Elements;
+using VRageMath;
 
 namespace ClientPlugin
 {
@@ -32,6 +34,15 @@ namespace ClientPlugin
         private bool? enableTerminalComms;
         private bool? enableSideChat;
         private bool sideChatReplyToLatest;
+        private bool sideChatWindow;
+        private int sideChatWindowOpacity = 65;
+        private bool sideChatResize;
+        private int sideChatHistory = 192;
+        private bool sideChatBorder = true;
+        private bool sideChatRounded = true;
+        private Color sideChatBackgroundColor = new(16, 26, 32);
+        private Color sideChatBorderColor = new(92, 112, 124);
+        private Color sideChatScrollbarColor = new(154, 182, 197);
 
         #endregion
 
@@ -115,6 +126,114 @@ namespace ClientPlugin
                 OnPropertyChanged(nameof(OpenDirectMessagesWithInteract));
             }
         }
+
+        [Separator("Side Chat Appearance")]
+        [Checkbox(
+            label: "Side Chat window",
+            description: "Draw Side Chat on a semi-transparent window instead of using shadowed text."
+        )]
+        public bool SideChatWindow
+        {
+            get => sideChatWindow;
+            set => SetField(ref sideChatWindow, value);
+        }
+
+        [Slider(
+            min: 20,
+            max: 100,
+            step: 5,
+            type: SliderAttribute.SliderType.Integer,
+            label: "Window opacity (%)",
+            description: "Opacity of the Side Chat window in percent. Used when the Side Chat window is on."
+        )]
+        public int SideChatWindowOpacity
+        {
+            get => sideChatWindowOpacity;
+            set => SetField(ref sideChatWindowOpacity, Math.Max(20, Math.Min(100, value)));
+        }
+
+        [Checkbox(
+            label: "Enable resizing",
+            description: "Show resize handles on the Side Chat window edges."
+        )]
+        public bool SideChatResize
+        {
+            get => sideChatResize;
+            set => SetField(ref sideChatResize, value);
+        }
+
+        [Slider(
+            min: 24,
+            max: 1000,
+            step: 24,
+            type: SliderAttribute.SliderType.Integer,
+            label: "History messages",
+            description: "Number of recent messages shown in Side Chat."
+        )]
+        public int SideChatHistory
+        {
+            get => sideChatHistory;
+            set => SetField(ref sideChatHistory, Math.Max(24, Math.Min(1000, value)));
+        }
+
+        [Checkbox(
+            label: "Show window border",
+            description: "Draw a border around the Side Chat window."
+        )]
+        public bool SideChatBorder
+        {
+            get => sideChatBorder;
+            set => SetField(ref sideChatBorder, value);
+        }
+
+        [Checkbox(
+            label: "Rounded corners",
+            description: "Draw the Side Chat window with rounded corners."
+        )]
+        public bool SideChatRounded
+        {
+            get => sideChatRounded;
+            set => SetField(ref sideChatRounded, value);
+        }
+
+        [XmlIgnore]
+        [Checkbox(
+            label: "Show chat preview",
+            description: "Expand the settings and preview the Side Chat window."
+        )]
+        // UI state only, owned by the settings dialog and never saved.
+        public bool ShowChatPreview
+        {
+            get => SettingsScreen.ShowChatPreview;
+            set => SettingsScreen.ShowChatPreview = value;
+        }
+
+        [Color(label: "Window background", description: "Background color of the Side Chat window.")]
+        public Color SideChatBackgroundColor
+        {
+            get => sideChatBackgroundColor;
+            set => SetField(ref sideChatBackgroundColor, value);
+        }
+
+        [Color(label: "Window border", description: "Border color of the Side Chat window.")]
+        public Color SideChatBorderColor
+        {
+            get => sideChatBorderColor;
+            set => SetField(ref sideChatBorderColor, value);
+        }
+
+        [Color(label: "Scrollbar", description: "Color of the Side Chat scrollbar.")]
+        public Color SideChatScrollbarColor
+        {
+            get => sideChatScrollbarColor;
+            set => SetField(ref sideChatScrollbarColor, value);
+        }
+
+        // Normalized screen bounds, saved when the user resizes Side Chat.
+        public float SideChatLeft { get; set; } = -1f;
+        public float SideChatTop { get; set; } = -1f;
+        public float SideChatWidth { get; set; }
+        public float SideChatHeight { get; set; }
 
         [Separator("Control Panel")]
         [Checkbox(description: "Allow renaming groups")]

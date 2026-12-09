@@ -28,7 +28,8 @@ Please consider supporting my work on [Patreon](https://www.patreon.com/semods) 
   and sets up the toolbars of its main cockpit and remote control. It makes a backup first,
   so it can be reverted.
 - **Comms**: a searchable player directory, private conversations, transcript search and
-  copy, and optional local history.
+  copy, optional local history, and a choice of shadowed text or a semi-transparent
+  Side Chat window with saved size, position, colors and border.
 - **Contracts**: sort the Contracts block's list by distance, value, danger level, reputation,
   time limit or collateral, with the required delivery items shown as icons on the cards.
 

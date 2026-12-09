@@ -234,6 +234,21 @@ internal sealed class CommsSurface : MyGuiControlParent
         Size = new Vector2(Size.X, newHeight);
     }
 
+    internal void SetSize(float width, float height)
+    {
+        var size = Units(width, height);
+        var shift = (Size - size) / 2f;
+        foreach (var control in Controls)
+            control.Position += shift;
+        Size = size;
+    }
+
+    internal void Move(MyGuiControlBase control, float x, float y)
+    {
+        control.Position = Units(x, y) - Size / 2f;
+        control.OriginAlign = TopLeft;
+    }
+
     internal MyGuiControlScrollablePanel Scroll(
         CommsSurface content,
         float x,
