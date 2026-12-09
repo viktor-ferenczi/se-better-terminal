@@ -237,6 +237,14 @@
     </Reference>
   </ItemGroup>
 
+  <!-- net48 needs the game's System.Memory for Span/AsSpan. The game supplies it at runtime. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Memory">
+      <HintPath>$(Bin64Dir)System.Memory.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Lib.Harmony" Version="2.4.2" />
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />

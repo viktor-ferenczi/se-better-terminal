@@ -1,16 +1,30 @@
+using System.IO;
 using System.Reflection;
+#if !NETFRAMEWORK
 using System.Runtime.Loader;
+#endif
 
 if (args.Length != 2)
     throw new ArgumentException(
         "Pass the installed game Bin64 path and the built BetterTerminal.dll"
     );
 string bin = Path.GetFullPath(args[0]);
+#if NETFRAMEWORK
+AppDomain.CurrentDomain.AssemblyResolve += (_, resolveArgs) =>
+{
+    var name = new AssemblyName(resolveArgs.Name).Name;
+    if (name == null)
+        return null;
+    string path = Path.Combine(bin, name + ".dll");
+    return File.Exists(path) ? Assembly.LoadFrom(path) : null;
+};
+#else
 AssemblyLoadContext.Default.Resolving += (_, name) =>
 {
     string path = Path.Combine(bin, name.Name + ".dll");
     return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
 };
+#endif
 var steam = Assembly.LoadFrom(Path.Combine(bin, "Steamworks.NET.dll"));
 var id = steam.GetType("Steamworks.CSteamID", true)!;
 var friends = steam.GetType("Steamworks.SteamFriends", true)!;
@@ -257,7 +271,7 @@ foreach (var size in new[] { 64, 128 })
         !ReferenceEquals(masked, rgba)
         || masked.Length != size * size * 4
         || masked[3] != 0
-        || masked[^1] != 0
+        || masked[masked.Length - 1] != 0
     )
         throw new InvalidOperationException(
             $"The {size}px avatar did not round its original buffer."
@@ -499,7 +513,7 @@ static class Png
                     alpha = body.ToArray();
                     break;
                 case "IDAT":
-                    packed.Write(body);
+                    packed.Write(data, at + 8, length);
                     break;
             }
             at += 12 + length;
@@ -513,12 +527,7 @@ static class Png
             _ => throw new NotSupportedException($"{path}: color type {type}"),
         };
         packed.Position = 0;
-        var raw = new MemoryStream();
-        new System.IO.Compression.ZLibStream(
-            packed,
-            System.IO.Compression.CompressionMode.Decompress
-        ).CopyTo(raw);
-        var bytes = raw.ToArray();
+        var bytes = Inflate(packed);
         var stride = width * channels;
         var pixels = new byte[height * stride];
         for (var y = 0; y < height; y++)
@@ -576,5 +585,30 @@ static class Png
             }
         }
         return (rgba, width);
+    }
+
+    private static byte[] Inflate(MemoryStream packed)
+    {
+        var raw = new MemoryStream();
+#if NETFRAMEWORK
+        // Skip the zlib wrapper; the payload is a raw deflate stream.
+        packed.Position = 2;
+        using (
+            var deflate = new System.IO.Compression.DeflateStream(
+                packed,
+                System.IO.Compression.CompressionMode.Decompress
+            )
+        )
+            deflate.CopyTo(raw);
+#else
+        using (
+            var zlib = new System.IO.Compression.ZLibStream(
+                packed,
+                System.IO.Compression.CompressionMode.Decompress
+            )
+        )
+            zlib.CopyTo(raw);
+#endif
+        return raw.ToArray();
     }
 }

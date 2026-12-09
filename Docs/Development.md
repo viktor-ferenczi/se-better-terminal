@@ -17,3 +17,12 @@ as arguments, it prints what the organizer would do to that blueprint instead.
 `Tests/InGame/organizer_rig.py` tests the whole feature in a running game through the
 [Remote](https://github.com/CometWorks/remote) plugin: it pastes a blueprint, organizes
 it, checks the result, reverts and compares the ship to its state before. See the top of the file.
+
+## Unit tests on both target frameworks
+
+On Windows both test projects target `net48` and `net10.0`. Run the .NET build with
+`dotnet run --project Tests/PlannerTests -f net10.0`, or run
+`Tests/PlannerTests/bin/Release/net48/PlannerTests.exe` directly. `Tests/CommsTests`
+takes the game `Bin64` path and the matching `BetterTerminal.dll`; use its `net48` or
+`net10.0` output with the same target framework's plugin build. On Linux only the
+`net10.0` target is built.

@@ -435,7 +435,9 @@ static class Blueprint
                 EntityId = (long?)block.Element("EntityId") ?? 0,
                 TypeId = type,
                 SubtypeId = subtype,
-                DefaultName = texts.GetValueOrDefault(displayName, displayName),
+                DefaultName = texts.TryGetValue(displayName, out var translatedName)
+                    ? translatedName
+                    : displayName,
                 CurrentName = (string)block.Element("CustomName"),
                 Kind = Naming.Classify(
                     type,
