@@ -88,7 +88,8 @@ on the stock chat. The `ChatProbe` test plugin shows a HUD-only message the
 way mods do, reads the transcript, and shortens the fade-out time to 3 s.
 The rig covers a wrapped message under a player name with the platform
 icon, which must show its last line whole, HUD-only mod messages in every
-tab, the chat input mods see as open (Text HUD API's F2), Up and Down
+tab, a chat line the server relays in Global only unless **Server messages
+in every tab** is on (SE-2550), the chat input mods see as open (Text HUD API's F2), Up and Down
 history, `!save` replies right below the command in the Faction tab, and the
 fade-out. The environment variables
 are listed at the top of the script. Linux only.

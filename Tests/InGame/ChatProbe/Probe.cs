@@ -10,8 +10,10 @@ using Sandbox.Game.World;
 using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
 using Sandbox.ModAPI;
+using VRage.Game.ModAPI;
 using VRage.Plugins;
 using VRage.Utils;
+using VRageMath;
 
 namespace ChatProbe;
 
@@ -24,6 +26,11 @@ namespace ChatProbe;
 //                   player into a faction of their own (waits for the server).
 // show AUTHOR|TEXT  Shows a message on the HUD only, as a mod does with
 //                   MyAPIGateway.Utilities.ShowMessage.
+// scripted AUTHOR|TEXT
+//                   Takes a scripted chat message as if the server sent it, the
+//                   way Torch and Discord bridges relay other players' chat.
+// option NAME=BOOL  Sets a Better Terminal Comms option (ChatOptions property).
+// settings          Opens Terminal → Comms settings, for a screenshot.
 // transcript        The texts of the open chat, oldest first, joined by " ¦ ".
 //                   Without an open Side Chat: the stock HUD chat's messages.
 // draft             The text in the open chat input.
@@ -98,6 +105,28 @@ public class Probe : IPlugin
                 var parts = argument.Split(new[] { '|' }, 2);
                 MyAPIGateway.Utilities.ShowMessage(parts[0], parts[1]);
                 return "done";
+            case "scripted":
+                var line = argument.Split(new[] { '|' }, 2);
+                MyHud.Chat.multiplayer_ScriptedChatMessageReceived(
+                    line[1],
+                    line[0],
+                    "White",
+                    Color.White
+                );
+                return "done";
+            case "option":
+                var setting = argument.Split(new[] { '=' }, 2);
+                var state = BetterTerminal("ClientPlugin.Comms.CommsFeature")
+                    .GetProperty("State", All)
+                    .GetValue(null);
+                var options = state.GetType().GetProperty("Options", All).GetValue(state);
+                var property = options.GetType().GetProperty(setting[0]);
+                if (property == null)
+                    return "no option " + setting[0];
+                property.SetValue(options, bool.Parse(setting[1]));
+                return "done";
+            case "settings":
+                return Settings(frame);
             case "transcript":
                 return string.Join(" ¦ ", Transcript());
             case "draft":
@@ -159,6 +188,29 @@ public class Probe : IPlugin
         if (frame == 1)
             factions.CreateFaction(player, "TST", "Chat Test", "", "");
         return frame > 600 ? "FAIL no faction after 10 s" : null;
+    }
+
+    private static string Settings(int frame)
+    {
+        if (frame == 1)
+        {
+            var character = MySession.Static.LocalCharacter;
+            MyGuiScreenTerminal.Show(MyTerminalPageEnum.Comms, character, character);
+            return null;
+        }
+        if (frame < 30)
+            return null;
+        if (MyGuiScreenGamePlay.ActiveGameplayScreen is not MyGuiScreenTerminal terminal)
+            return "no terminal";
+        var pages = BetterTerminal("ClientPlugin.Comms.CommsFeature+TerminalPage")
+            .GetField("Pages", All)
+            .GetValue(null);
+        var arguments = new object[] { terminal, null };
+        pages.GetType().GetMethod("TryGetValue").Invoke(pages, arguments);
+        if (arguments[1] == null)
+            return "no Comms page";
+        arguments[1].GetType().GetMethod("OpenSettings", All).Invoke(arguments[1], null);
+        return "done";
     }
 
     private static Type BetterTerminal(string name) =>

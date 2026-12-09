@@ -11,7 +11,8 @@ Open **Terminal → Comms** for the full view. With **Open direct messages with
 Interact** enabled, a reachable player gets the game's yellow interaction
 outline. Press the game's Interact binding to open their private conversation.
 Comms settings choose the full view's opening conversation, transcript layout,
-GPS sharing, local history and the send shortcut. Enter is the send default for
+GPS sharing, local history, the send shortcut and which Side Chat tabs show
+server messages. Enter is the send default for
 fresh settings. If you used standalone Better Chat, disable that plugin and keep
 your existing chat settings and history.
 
@@ -46,10 +47,14 @@ including Keen's chat commands.
 Mods see the open composer as the chat input, like the stock chat: Text HUD
 API's mod menu opens with **F2**, and mod key bindings stay quiet while you type.
 
-Side Chat shows everything the stock HUD chat would: messages from the server,
-mods, scripts and the game itself appear in Global, Faction and Nearby, and
-they never count as unread. Whispers show only the conversation and the
-replies to commands sent from it. A reply to a command you sent (one that starts with `!` or `/`) shows
+Each Side Chat tab shows its own channel. Global also shows everything else
+the stock HUD chat would: messages from the server, mods, scripts and the game
+itself, which never count as unread. Faction and Nearby show the notices of
+mods, scripts and the game, but leave out what the server sends, like chat
+relayed from Discord or other servers and broadcast controller messages, so
+a busy server does not bury the faction's talk. Turn on **Server messages in
+every tab** in Comms settings to show those in Faction and Nearby as well.
+Whispers show only the conversation and the replies to commands sent from it. A reply to a command you sent (one that starts with `!` or `/`) shows
 right below the command, in the conversation you sent it to, instead. Servers
 do not mark their replies, so Side Chat takes any such message that arrives
 within 10 seconds of your latest command as its reply. The same replies appear
