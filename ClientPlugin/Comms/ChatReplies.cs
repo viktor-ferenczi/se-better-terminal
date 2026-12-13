@@ -211,20 +211,28 @@ internal sealed partial class ChatState
         NoteCommand(channel, target, text);
         var sendToOthers = true;
         MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, text, ref sendToOthers);
-        if (sendToOthers && MyMultiplayer.Static != null)
-        {
-            // The static send skips the client's own copy, which would open a
-            // whisper conversation with yourself.
-            var message = new ChatMsg
-            {
-                Text = text,
-                Author = Sync.MyId,
-                Channel = (byte)ChatChannel.Private,
-                TargetId = OwnIdentity,
-                CrossChatEnabled = MyGameService.Networking.Chat.IsCrossTextChatAvailable,
-            };
-            MyMultiplayerBase.SendChatMessage(ref message);
-        }
+        if (sendToOthers)
+            SendServerCommand(text);
         return true;
+    }
+
+    // Whisper commands to ourselves so the server can handle them without
+    // sending the text to the other player.
+    private void SendServerCommand(string text)
+    {
+        if (MyMultiplayer.Static == null)
+            return;
+
+        // The static send skips the client's own copy, which would open a
+        // whisper conversation with yourself.
+        var message = new ChatMsg
+        {
+            Text = text,
+            Author = Sync.MyId,
+            Channel = (byte)ChatChannel.Private,
+            TargetId = OwnIdentity,
+            CrossChatEnabled = MyGameService.Networking.Chat.IsCrossTextChatAvailable,
+        };
+        MyMultiplayerBase.SendChatMessage(ref message);
     }
 }

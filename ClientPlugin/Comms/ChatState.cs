@@ -319,17 +319,23 @@ internal sealed partial class ChatState
         }
 
         var sendToOthers = true;
-        // HUD mods can consume MessageEntered without sending anything. Keep ordinary
-        // whispers on the native private route, as the stock terminal does.
-        if (channel != ChatChannel.Private || (chatCommands && CommandReplies.IsCommand(draft)))
+        if (chatCommands || channel != ChatChannel.Private)
             MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, draft, ref sendToOthers);
-        if (sendToOthers)
+        if (!sendToOthers)
         {
-            if (MyMultiplayer.Static is { } multiplayer)
-                multiplayer.SendChatMessage(draft, channel, target);
-            else
-                MyHud.Chat.ShowMessageColoredSP(draft, channel, target);
+            if (CommandReplies.IsCommand(draft))
+                return true;
+
+            error = "A mod handled this text. Comms didn't send it.";
+            return false;
         }
+
+        if (chatCommands && channel == ChatChannel.Private && CommandReplies.IsCommand(draft))
+            SendServerCommand(draft);
+        else if (MyMultiplayer.Static is { } multiplayer)
+            multiplayer.SendChatMessage(draft, channel, target);
+        else
+            MyHud.Chat.ShowMessageColoredSP(draft, channel, target);
         return true;
     }
 

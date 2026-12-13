@@ -16,6 +16,15 @@ server messages. Enter is the send default for
 fresh settings. If you used standalone Better Chat, disable that plugin and keep
 your existing chat settings and history.
 
+Mods can handle text you enter in Comms, just as in the stock terminal.
+If a mod stops an ordinary message from going out, Comms shows a notice
+and keeps your draft so you can edit it. This applies to Global, Faction
+and private conversations.
+
+In a private conversation, commands starting with `!` or `/` that the game
+and mods leave unhandled go to the server alone. The game's channel
+shortcuts `/g`, `/f` and `/w` still send chat.
+
 ## Side Chat
 
 Side Chat stays on the gameplay HUD and shows the most recently selected public

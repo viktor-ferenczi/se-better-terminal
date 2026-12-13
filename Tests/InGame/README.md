@@ -98,9 +98,13 @@ are listed at the top of the script. Linux only.
 uv run --with httpx python Tests/InGame/chat_rig.py bt --evidence evidence
 ```
 
-Set `RIG_SEBOT` to the path of a `sebot` executable to run the NPC whisper
-check as well. It uses the second client ID and Remote port in the same slot.
-ChatProbe consumes “Are you open?” when a chat input sends it to mods.
-The test opens Comms with Ctrl+Enter and checks that the line appears in
-the conversation and reaches the NPC once as a whisper. It also checks
-that the mod still answers `!probe` in that conversation.
+In `bt` mode, ChatProbe consumes “Are you open?” in the game's
+`MessageEntered` event. The rig opens Comms with Ctrl+Enter and checks
+that Global and Faction keep the draft and show a notice.
+
+Set `RIG_SEBOT` to the path of a `sebot` executable to repeat that check in
+a private conversation. The NPC uses the second client ID and Remote port
+in the same slot. The rig edits the draft, checks the transcript and verifies
+that the NPC receives one private message. It also checks that the mod answers
+`!probe` and that neither `!probe` nor the unhandled `!unclaimedprobe` reaches
+the NPC. Without `RIG_SEBOT`, the summary marks the NPC check as skipped.
