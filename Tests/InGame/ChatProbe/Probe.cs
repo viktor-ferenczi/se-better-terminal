@@ -159,6 +159,9 @@ public class Probe : IPlugin
 
     private static void Entered(string text, ref bool sendToOthers)
     {
+        // Simulate a HUD mod that consumes ordinary input while its menu is open.
+        if (text == "Are you open?")
+            sendToOthers = false;
         if (text != "!probe")
             return;
         sendToOthers = false;

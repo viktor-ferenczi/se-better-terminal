@@ -319,9 +319,9 @@ internal sealed partial class ChatState
         }
 
         var sendToOthers = true;
-        // An explicitly addressed Direct reply must go through Keen's native
-        // whisper route, including when its text looks like a chat command.
-        if (chatCommands || channel != ChatChannel.Private)
+        // HUD mods can consume MessageEntered without sending anything. Keep ordinary
+        // whispers on the native private route, as the stock terminal does.
+        if (channel != ChatChannel.Private || (chatCommands && CommandReplies.IsCommand(draft)))
             MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, draft, ref sendToOthers);
         if (sendToOthers)
         {

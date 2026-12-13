@@ -28,7 +28,8 @@ Environment: RIG_ROOT (scratch folder), RIG_SRC (holds remote/ and dt/),
 RIG_BT (the Better Terminal working copy), RIG_SLOT, RIG_NEW_INSTANCE
 (new-pulsar-instance.sh), RIG_DS_CFG (a SpaceEngineers-Dedicated.cfg to start
 from), optionally RIG_BIN64, RIG_DS64, RIG_MAGNETAR, RIG_PULSAR, RIG_GAME_CFG and
-RIG_RESOLUTION (1280x720 by default).
+RIG_RESOLUTION (1280x720 by default). Set RIG_SEBOT to the sebot executable
+to check Ctrl+Enter whispers against an NPC as well.
 
     uv run --with httpx python chat_rig.py bt|vanilla [--evidence DIR]
 """
@@ -308,8 +309,10 @@ def prepare_client(mode: str) -> None:
             elif source.exists():
                 (PULSAR / "Interim").mkdir(exist_ok=True)
                 shutil.copy2(source, PULSAR / "Interim" / name)
-        (PULSAR / "Legacy").symlink_to("Interim")
-    data = PULSAR / "Interim"
+        # Current Pulsar instances already have their SE1 profile in Legacy.
+        if not (PULSAR / "Legacy").exists():
+            (PULSAR / "Legacy").symlink_to("Interim")
+    data = PULSAR / "Legacy"
     sources = data / "Sources" / "sources.xml"
     # Fetch the hub again: an old snapshot pins a LinuxCompat for an older game
     sub(
@@ -778,6 +781,74 @@ def run_checks(chat: Chat) -> None:
         chat.api.key("Escape")
 
 
+def whisper_check(sebot: str) -> None:
+    """A HUD mod consumes this text in MessageEntered. Comms must still deliver it."""
+    from comms_rig import Client, private, wait
+
+    name = "Trader Mary"
+    message = "Are you open?"
+    port = REMOTE_PORT + 1
+    bot = subprocess.Popen(
+        [
+            sebot,
+            "pilot",
+            "--connect",
+            f"127.0.0.1:{SERVER_PORT}",
+            "--client-id",
+            str(CLIENT_ID + 1),
+            "--client-name",
+            name,
+            "--port",
+            str(port),
+        ]
+    )
+    try:
+        with Client(f"http://127.0.0.1:{REMOTE_PORT}") as client, Client(
+            f"http://127.0.0.1:{port}"
+        ) as npc:
+            client.gameplay()
+            client.press("Enter", "LeftControl")
+            wait(
+                lambda: client.control("BetterChatPlayers"),
+                "Ctrl+Enter did not open Comms",
+            )
+            wait(
+                lambda: any(
+                    row["cells"][0] == name
+                    for row in client.control("BetterChatPlayers")["properties"]["rows"]
+                ),
+                "NPC missing from Comms",
+                timeout=30,
+            )
+            private(client, name)
+            client.type_draft(message)
+            client.press("Enter")
+            wait(
+                lambda: client.draft() == "" and client.label(message),
+                "Whisper missing from Comms history",
+            )
+            client.type_draft("!probe")
+            client.press("Enter")
+            wait(lambda: client.label("probe answer"), "Mod command lost in Comms")
+
+            def received():
+                return [
+                    (row["text"], row["channel"])
+                    for row in npc.read("bot/chat")["lines"]
+                    if row["authorId"] == CLIENT_ID
+                ]
+
+            lines = wait(received, "NPC did not receive the whisper")
+            check(
+                "Ctrl+Enter sends the NPC one whisper and keeps the mod command local",
+                lines == [(message, "Private")],
+                str(lines),
+            )
+    finally:
+        bot.terminate()
+        bot.wait(timeout=10)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["bt", "vanilla"])
@@ -797,6 +868,8 @@ def main() -> int:
             f"client in the world after {time.monotonic() - started:.0f} s", flush=True
         )
         run_checks(Chat(api, args.mode, args.evidence))
+        if args.mode == "bt" and os.environ.get("RIG_SEBOT"):
+            whisper_check(os.environ["RIG_SEBOT"])
     except Exception as error:  # noqa: BLE001
         check("rig", False, f"{type(error).__name__}: {error}")
     finally:

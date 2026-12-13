@@ -97,3 +97,10 @@ are listed at the top of the script. Linux only.
 ```sh
 uv run --with httpx python Tests/InGame/chat_rig.py bt --evidence evidence
 ```
+
+Set `RIG_SEBOT` to the path of a `sebot` executable to run the NPC whisper
+check as well. It uses the second client ID and Remote port in the same slot.
+ChatProbe consumes “Are you open?” when a chat input sends it to mods.
+The test opens Comms with Ctrl+Enter and checks that the line appears in
+the conversation and reaches the NPC once as a whisper. It also checks
+that the mod still answers `!probe` in that conversation.
