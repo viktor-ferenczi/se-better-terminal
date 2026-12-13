@@ -97,3 +97,16 @@ are listed at the top of the script. Linux only.
 ```sh
 uv run --with httpx python Tests/InGame/chat_rig.py bt --evidence evidence
 ```
+
+In `bt` mode, ChatProbe handles “Are you open?” and `.help` in the game's
+`MessageEntered` event. The rig checks that Side Chat clears the input and
+Up recalls it. In Ctrl+Enter Comms it checks Global and Faction for the
+exact notice, an empty input, one call to the mod after two presses of
+Enter, and the original text on Up.
+
+Set `RIG_SEBOT` to the path of a `sebot` executable to repeat that check in
+a private conversation. The NPC uses the second client ID and Remote port
+in the same slot. The rig edits the recalled text, checks the transcript and verifies
+that the NPC receives one private message. It also checks that the mod answers
+`!probe` and that neither `!probe` nor the unhandled `!unclaimedprobe` reaches
+the NPC. Without `RIG_SEBOT`, the summary marks the NPC check as skipped.

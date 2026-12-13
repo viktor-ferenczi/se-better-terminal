@@ -34,6 +34,7 @@ namespace ChatProbe;
 // transcript        The texts of the open chat, oldest first, joined by " ¦ ".
 //                   Without an open Side Chat: the stock HUD chat's messages.
 // draft             The text in the open chat input.
+// handled           Number of ordinary lines and .help commands the probe handled.
 // chatentry         MyAPIGateway.Gui.ChatEntryVisible, which mods read.
 // fade              The alpha of the passive HUD transcript (1 = visible).
 // screen            The focused screen.
@@ -131,6 +132,8 @@ public class Probe : IPlugin
                 return string.Join(" ¦ ", Transcript());
             case "draft":
                 return Draft() ?? "(no input)";
+            case "handled":
+                return handled.ToString();
             case "chatentry":
                 return MyAPIGateway.Gui.ChatEntryVisible.ToString();
             case "fade":
@@ -156,9 +159,17 @@ public class Probe : IPlugin
     }
 
     private static bool hooked;
+    private static int handled;
 
     private static void Entered(string text, ref bool sendToOthers)
     {
+        // Simulate a HUD mod that consumes ordinary input while its menu is open.
+        if (text == "Are you open?" || text == ".help")
+        {
+            handled++;
+            sendToOthers = false;
+            return;
+        }
         if (text != "!probe")
             return;
         sendToOthers = false;

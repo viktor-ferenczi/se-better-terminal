@@ -170,6 +170,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             new CommsDraft(
                 new Vector2(draftWidth, ComposeHeight),
                 session.Draft(Selection),
+                state.SentInputs,
                 HudOpacity
             ),
             inset / X,
@@ -180,7 +181,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         {
             if (changingDraft)
                 return;
-            state.SentInputs.Edited();
             session.SaveDraft(Selection, box.Text.ToString());
             sendError = null;
             UpdateComposer();
@@ -288,14 +288,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     return;
                 }
             }
-            var older = input.IsNewKeyPressed(MyKeys.Up);
-            if (
-                draft.HasFocus
-                && !control
-                && !shift
-                && (older || input.IsNewKeyPressed(MyKeys.Down))
-                && RecallSent(older)
-            )
+            if (draft.RecallSent())
                 return;
             if (draft.HasFocus && !control && input.IsNewKeyPressed(MyKeys.Enter))
             {
@@ -309,27 +302,6 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             }
         }
         base.HandleInput(receivedFocusInThisUpdate);
-    }
-
-    // Up and Down walk the sent messages like in the stock chat. In a message
-    // of several lines they move between its lines first.
-    private bool RecallSent(bool older)
-    {
-        var text = draft.Text.ToString();
-        var caret = Math.Min(draft.Caret, text.Length);
-        if ((older ? text.Substring(0, caret) : text.Substring(caret)).IndexOf('\n') >= 0)
-            return false;
-        var recalled = older ? state.SentInputs.Older(text) : state.SentInputs.Newer();
-        if (recalled == null)
-            return false;
-        changingDraft = true;
-        draft.Text = new StringBuilder(recalled);
-        draft.Caret = recalled.Length;
-        changingDraft = false;
-        session.SaveDraft(Selection, recalled);
-        sendError = null;
-        UpdateComposer();
-        return true;
     }
 
     private static float HudOpacity => MySandboxGame.Config.HUDBkOpacity;

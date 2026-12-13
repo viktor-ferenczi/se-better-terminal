@@ -28,7 +28,8 @@ Environment: RIG_ROOT (scratch folder), RIG_SRC (holds remote/ and dt/),
 RIG_BT (the Better Terminal working copy), RIG_SLOT, RIG_NEW_INSTANCE
 (new-pulsar-instance.sh), RIG_DS_CFG (a SpaceEngineers-Dedicated.cfg to start
 from), optionally RIG_BIN64, RIG_DS64, RIG_MAGNETAR, RIG_PULSAR, RIG_GAME_CFG and
-RIG_RESOLUTION (1280x720 by default).
+RIG_RESOLUTION (1280x720 by default). Set RIG_SEBOT to the sebot executable
+to check Ctrl+Enter whispers against an NPC as well.
 
     uv run --with httpx python chat_rig.py bt|vanilla [--evidence DIR]
 """
@@ -97,6 +98,7 @@ BROADCAST_MESSAGE = "Enemy Destroyed, Resuming Patrol!"
 
 sys.path.insert(0, str(SRC / "remote" / "skills" / "se-remote"))
 from se_remote import RemoteAPI  # noqa: E402
+from comms_rig import Client, pick, private, wait  # noqa: E402
 
 results: list[tuple[str, bool, str]] = []
 
@@ -301,15 +303,17 @@ def prepare_client(mode: str) -> None:
             stdout=subprocess.DEVNULL,
         )
         shutil.copy2(PULSAR / "Interim.bin", LAUNCHER)
-        for name in ("config.xml", "Sources", "Profiles", "GitHub"):
-            source = PULSAR_TEMPLATE / "Interim" / name
-            if source.is_dir():
-                shutil.copytree(source, PULSAR / "Interim" / name)
-            elif source.exists():
-                (PULSAR / "Interim").mkdir(exist_ok=True)
-                shutil.copy2(source, PULSAR / "Interim" / name)
-        (PULSAR / "Legacy").symlink_to("Interim")
-    data = PULSAR / "Interim"
+        # Current Pulsar instances already have their SE1 profile in Legacy.
+        if not (PULSAR / "Legacy").exists():
+            for name in ("config.xml", "Sources", "Profiles", "GitHub"):
+                source = PULSAR_TEMPLATE / "Interim" / name
+                if source.is_dir():
+                    shutil.copytree(source, PULSAR / "Interim" / name)
+                elif source.exists():
+                    (PULSAR / "Interim").mkdir(exist_ok=True)
+                    shutil.copy2(source, PULSAR / "Interim" / name)
+            (PULSAR / "Legacy").symlink_to("Interim")
+    data = PULSAR / "Legacy"
     sources = data / "Sources" / "sources.xml"
     # Fetch the hub again: an old snapshot pins a LinuxCompat for an older game
     sub(
@@ -778,6 +782,138 @@ def run_checks(chat: Chat) -> None:
         chat.api.key("Escape")
 
 
+def intercepted_draft(client: Client, channel: str, chat: Chat) -> None:
+    message = ".help" if channel == "Faction" else "Are you open?"
+    before = int(probe("handled"))
+    client.type_draft(message)
+    client.press("Enter")
+    feedback = client.control("BetterChatDraftFeedback")
+    notice = feedback and feedback["properties"].get("text")
+    cleared = client.draft() == ""
+    if channel == "Private":
+        chat.shot("8-intercepted-whisper")
+    client.press("Enter")
+    calls = int(probe("handled")) - before
+    client.press("Up")
+    check(
+        f"{channel} clears handled text, shows the notice and recalls it on Up",
+        cleared
+        and notice == "A mod handled this text. Press Up to recall it."
+        and calls == 1
+        and client.draft() == message
+        and not client.control("BetterChatDraftFeedback")
+        and not client.observe(message),
+        f"{cleared=}, {notice=}, {calls=}, recalled={client.draft()!r}",
+    )
+
+
+def comms_checks(chat: Chat) -> None:
+    with Client(chat.api.base_url) as client:
+        client.gameplay()
+        chat.open()
+        chat.send(".help")
+        cleared = probe("draft") == ""
+        client.press("Up")
+        check(
+            "Side Chat still clears and recalls mod input",
+            cleared and probe("draft") == ".help",
+            f"{cleared=}, recalled={probe('draft')!r}",
+        )
+        client.press("Down")
+        chat.close()
+        client.press("Enter", "LeftControl")
+        wait(
+            lambda: client.control("BetterChatPlayers"), "Ctrl+Enter did not open Comms"
+        )
+        for channel in ("Global", "Faction"):
+            pick(client, channel)
+            intercepted_draft(client, channel, chat)
+
+        sebot = os.environ.get("RIG_SEBOT")
+        if sebot:
+            whisper_check(client, chat, sebot)
+        else:
+            print(
+                "CHECK SKIP NPC whisper: set RIG_SEBOT to the sebot executable",
+                flush=True,
+            )
+
+
+def whisper_check(client: Client, chat: Chat, sebot: str) -> None:
+    name = "Trader Mary"
+    message = "Hello Mary"
+    port = REMOTE_PORT + 1
+    with (ROOT / "sebot.log").open("w") as log:
+        bot = subprocess.Popen(
+            [
+                sebot,
+                "pilot",
+                "--connect",
+                f"127.0.0.1:{SERVER_PORT}",
+                "--client-id",
+                str(CLIENT_ID + 1),
+                "--client-name",
+                name,
+                "--port",
+                str(port),
+            ],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    try:
+        wait(
+            lambda: any(
+                row["cells"][0] == name and row["cells"][-1] != "Offline"
+                for row in client.control("BetterChatPlayers")["properties"]["rows"]
+            ),
+            "NPC missing from Comms",
+            timeout=30,
+        )
+        private(client, name)
+        intercepted_draft(client, "Private", chat)
+        client.press("A", "LeftControl")
+        client.type_draft(message)
+        client.press("Enter")
+        wait(
+            lambda: client.draft() == "" and client.label(message),
+            "Whisper missing from Comms history",
+        )
+        client.type_draft("!probe")
+        client.press("Enter")
+        wait(lambda: client.label("probe answer"), "Mod command lost in Comms")
+        client.type_draft("!unclaimedprobe")
+        client.press("Enter")
+        wait(
+            lambda: client.label("!unclaimedprobe") and client.draft() == "",
+            "Unclaimed command missing",
+        )
+
+        with Client(f"http://127.0.0.1:{port}") as npc:
+
+            def received():
+                return [
+                    (row["text"], row["channel"])
+                    for row in npc.read("bot/chat")["lines"]
+                    if row["authorId"] == CLIENT_ID
+                ]
+
+            wait(received, "NPC did not receive the whisper")
+            time.sleep(1)  # Allow a later command or duplicate to reach the NPC.
+            lines = received()
+            check(
+                "NPC gets the edited whisper once and neither command",
+                lines == [(message, "Private")],
+                str(lines),
+            )
+    finally:
+        bot.terminate()
+        try:
+            bot.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            bot.kill()
+            bot.wait()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["bt", "vanilla"])
@@ -796,15 +932,20 @@ def main() -> int:
         print(
             f"client in the world after {time.monotonic() - started:.0f} s", flush=True
         )
-        run_checks(Chat(api, args.mode, args.evidence))
+        chat = Chat(api, args.mode, args.evidence)
+        run_checks(chat)
+        if chat.bt:
+            comms_checks(chat)
     except Exception as error:  # noqa: BLE001
         check("rig", False, f"{type(error).__name__}: {error}")
     finally:
         stop(APPDATA / "game.pid", APPDATA, timeout=30)
         stop(DS / "server.pid", DS_CONFIG)
     passed = sum(ok for _, ok, _ in results)
+    skipped = args.mode == "bt" and not os.environ.get("RIG_SEBOT")
     print(
-        f"RESULT {'PASS' if passed == len(results) else 'FAIL'} {passed}/{len(results)} checks",
+        f"RESULT {'PASS' if passed == len(results) else 'FAIL'} {passed}/{len(results)} checks"
+        + (", NPC whisper skipped" if skipped else ""),
         flush=True,
     )
     return 0 if passed == len(results) else 1
