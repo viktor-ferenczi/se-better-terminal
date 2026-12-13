@@ -782,28 +782,52 @@ def run_checks(chat: Chat) -> None:
         chat.api.key("Escape")
 
 
-def intercepted_draft(client: Client, channel: str) -> None:
-    message = "Are you open?"
+def intercepted_draft(client: Client, channel: str, chat: Chat) -> None:
+    message = ".help" if channel == "Faction" else "Are you open?"
+    before = int(probe("handled"))
     client.type_draft(message)
     client.press("Enter")
     feedback = client.control("BetterChatDraftFeedback")
+    notice = feedback and feedback["properties"].get("text")
+    cleared = client.draft() == ""
+    if channel == "Private":
+        chat.shot("8-intercepted-whisper")
+    client.press("Enter")
+    calls = int(probe("handled")) - before
+    client.press("Up")
     check(
-        f"{channel} keeps a mod-handled draft and explains why",
-        client.draft() == message and bool(feedback) and not client.observe(message),
-        str(feedback and feedback["properties"].get("text")),
+        f"{channel} clears handled text, shows the notice and recalls it on Up",
+        cleared
+        and notice == "A mod handled this text. Press Up to recall it."
+        and calls == 1
+        and client.draft() == message
+        and not client.control("BetterChatDraftFeedback")
+        and not client.observe(message),
+        f"{cleared=}, {notice=}, {calls=}, recalled={client.draft()!r}",
     )
 
 
 def comms_checks(chat: Chat) -> None:
     with Client(chat.api.base_url) as client:
         client.gameplay()
+        chat.open()
+        chat.send(".help")
+        cleared = probe("draft") == ""
+        client.press("Up")
+        check(
+            "Side Chat still clears and recalls mod input",
+            cleared and probe("draft") == ".help",
+            f"{cleared=}, recalled={probe('draft')!r}",
+        )
+        client.press("Down")
+        chat.close()
         client.press("Enter", "LeftControl")
         wait(
             lambda: client.control("BetterChatPlayers"), "Ctrl+Enter did not open Comms"
         )
         for channel in ("Global", "Faction"):
             pick(client, channel)
-            intercepted_draft(client, channel)
+            intercepted_draft(client, channel, chat)
 
         sebot = os.environ.get("RIG_SEBOT")
         if sebot:
@@ -846,8 +870,7 @@ def whisper_check(client: Client, chat: Chat, sebot: str) -> None:
             timeout=30,
         )
         private(client, name)
-        intercepted_draft(client, "Private")
-        chat.shot("8-intercepted-whisper")
+        intercepted_draft(client, "Private", chat)
         client.press("A", "LeftControl")
         client.type_draft(message)
         client.press("Enter")

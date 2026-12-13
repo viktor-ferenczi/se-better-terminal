@@ -16,10 +16,14 @@ server messages. Enter is the send default for
 fresh settings. If you used standalone Better Chat, disable that plugin and keep
 your existing chat settings and history.
 
-Mods can handle text you enter in Comms, just as in the stock terminal.
-If a mod stops an ordinary message from going out, Comms shows a notice
-and keeps your draft so you can edit it. This applies to Global, Faction
-and private conversations.
+In Global, Faction and private conversations, a mod can handle a line
+itself. It might run a command or post an edited copy. Comms clears the
+input so pressing Enter again won't repeat the action. If the mod took
+an ordinary line, Comms shows a notice. Press **Up** to recall the text.
+
+Comms and Side Chat share the last 20 messages and commands you entered,
+including lines handled by mods. **Up** and **Down** move through them.
+In a multiline draft, the arrow keys move between lines first.
 
 In a private conversation, commands starting with `!` or `/` that the game
 and mods leave unhandled go to the server alone. The game's channel
@@ -45,9 +49,7 @@ Press **Enter** or click the paper plane to send. In the Side Chat composer,
 **Ctrl+PageUp** and **Ctrl+PageDown** cycle the channel tabs only and wrap at the
 ends. From a Direct conversation, cycling starts from the last public tab.
 The editor shows the line at the caret and keeps the full draft with its
-conversation. Up and Down recall the last 20 messages and commands sent from
-Side Chat, as in the stock chat. In a draft of several lines they move between
-its lines first. After a send the composer stays open on the same tab, ready
+conversation. After a send the composer stays open on the same tab, ready
 for the next message. Enter on an empty input returns to gameplay and leaves
 the messages up until they fade. Escape returns to gameplay and hides them
 until the next message. A yellow border marks the selected tab.

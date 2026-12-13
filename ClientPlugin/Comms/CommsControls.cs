@@ -5,6 +5,7 @@ using Sandbox.Game.Screens.Helpers;
 using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
 using VRage.Game;
+using VRage.Input;
 using VRage.Utils;
 using VRageMath;
 using VRageRender;
@@ -333,7 +334,15 @@ internal sealed class CommsDraft : MyGuiControlMultilineEditableText
 {
     private readonly float? hudBackgroundOpacity;
 
-    internal CommsDraft(Vector2 size, string text, float? hudBackgroundOpacity = null)
+    private readonly ChatInputHistory history;
+    private bool recalling;
+
+    internal CommsDraft(
+        Vector2 size,
+        string text,
+        ChatInputHistory history,
+        float? hudBackgroundOpacity = null
+    )
         : base(
             size: size,
             font: "Blue",
@@ -350,6 +359,13 @@ internal sealed class CommsDraft : MyGuiControlMultilineEditableText
             )
         )
     {
+        this.history = history;
+        history.Edited();
+        TextChanged += _ =>
+        {
+            if (!recalling)
+                history.Edited();
+        };
         this.hudBackgroundOpacity = hudBackgroundOpacity;
         Name = "BetterChatDraft";
         TextWrap = true;
@@ -366,10 +382,35 @@ internal sealed class CommsDraft : MyGuiControlMultilineEditableText
     protected override void DrawBackground(float transitionAlpha) =>
         base.DrawBackground(transitionAlpha * (hudBackgroundOpacity ?? 1f));
 
-    internal int Caret
+    // In a multiline draft, Up and Down move between lines before recalling history.
+    internal bool RecallSent()
     {
-        get => CarriagePositionIndex;
-        set => CarriagePositionIndex = value;
+        var input = MyInput.Static;
+        if (
+            !HasFocus
+            || IsImeActive
+            || input.IsAnyCtrlKeyPressed()
+            || input.IsAnyShiftKeyPressed()
+            || input.IsAnyAltKeyPressed()
+        )
+            return false;
+        var older = input.IsNewKeyPressed(MyKeys.Up);
+        if (!older && !input.IsNewKeyPressed(MyKeys.Down))
+            return false;
+
+        var text = Text.ToString();
+        var caret = Math.Min(CarriagePositionIndex, text.Length);
+        if ((older ? text.Substring(0, caret) : text.Substring(caret)).IndexOf('\n') >= 0)
+            return false;
+        var recalled = older ? history.Older(text) : history.Newer();
+        if (recalled == null)
+            return false;
+
+        recalling = true;
+        Text = new StringBuilder(recalled);
+        CarriagePositionIndex = recalled.Length;
+        recalling = false;
+        return true;
     }
 
     private static class HudTextbox

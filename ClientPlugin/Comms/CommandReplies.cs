@@ -115,7 +115,7 @@ internal sealed class CommandReplies
     }
 }
 
-// The messages sent from Side Chat, for Up and Down as in the game's chat.
+// Comms and Side Chat share the last 20 inputs, including lines handled by mods.
 internal sealed class ChatInputHistory
 {
     internal const int Limit = 20;

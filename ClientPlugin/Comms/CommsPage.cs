@@ -44,7 +44,7 @@ internal sealed partial class CommsPage
     private CommsSurface searchRows;
     private MyGuiControlSearchBox playerQuery;
     private MyGuiControlSearchBox messageQuery;
-    private MyGuiControlMultilineEditableText composer;
+    private CommsDraft composer;
     private MyGuiControlLabel messageHint;
     private MyGuiControlLabel conversationDetail;
     private MyGuiControlLabel rosterCount;
@@ -85,7 +85,7 @@ internal sealed partial class CommsPage
     private bool showUnreadWindow;
     private int visitStart;
     private string lastRoster = "";
-    private string draftError;
+    private string draftFeedback;
     private string query = "";
     private string author = "";
     private string players = "";
@@ -180,6 +180,8 @@ internal sealed partial class CommsPage
         }
 
         RefreshIfChanged();
+        if (composer.RecallSent())
+            return true;
         var ctrl = input.IsAnyCtrlKeyPressed();
         if (ctrl && input.IsNewKeyPressed(MyKeys.F))
         {
@@ -554,7 +556,7 @@ internal sealed partial class CommsPage
             scale: 0.67f
         );
         blocked = state.GpsRule(channel, CurrentDraft, chatCommands: true).Rule == GpsSharing.Deny;
-        expanded = blocked || CurrentDraft.Length > ChatState.TextLimit || draftError != null;
+        expanded = blocked || CurrentDraft.Length > ChatState.TextLimit || draftFeedback != null;
         var top = expanded ? WarningComposerTop : NormalComposerTop;
         compose = conversation.Block(0, top, Right, Bottom - top);
         sendButton = new MyGuiControlButton(
@@ -571,13 +573,17 @@ internal sealed partial class CommsPage
         var sendWidth = sendButton.Size.X / X;
         const float draftGap = 8;
         compose.Label("Send to " + Audience, 0, 14, Right - sendWidth - draftGap);
-        composer = new CommsDraft(Units(Right - sendWidth - draftGap, 35), CurrentDraft);
+        composer = new CommsDraft(
+            Units(Right - sendWidth - draftGap, 35),
+            CurrentDraft,
+            state.SentInputs
+        );
         compose.Put(composer, 0, 38);
         composer.TextChanged += box =>
         {
             var text = box.Text.ToString();
             drafts[(channel, target)] = text;
-            draftError = null;
+            draftFeedback = null;
             UpdateComposer();
         };
         var sendTop = 38 + (composer.Size.Y - sendButton.Size.Y) / (2 * Y);
@@ -610,7 +616,7 @@ internal sealed partial class CommsPage
         blocked = gps.Rule == GpsSharing.Deny;
         messageHint.Text = blocked
             ? ChatState.GpsWarning(gps.Channel)
-            : draftError
+            : draftFeedback
                 ?? (
                     text.Length > ChatState.TextLimit
                         ? "Messages can contain up to 200 characters."
@@ -631,7 +637,7 @@ internal sealed partial class CommsPage
             }
             Defer(() => BuildTranscript(true));
         }
-        composer.ColorMask = showWarning ? Color.Red.ToVector4() : Vector4.One;
+        composer.ColorMask = showWarning && text.Length != 0 ? Color.Red.ToVector4() : Vector4.One;
         sendButton.Enabled =
             !blocked && text.Length <= ChatState.TextLimit && state.CanSend(channel, target);
         messageHint.Visible = showWarning;
@@ -641,16 +647,23 @@ internal sealed partial class CommsPage
     {
         var gps = state.GpsRule(channel, CurrentDraft, chatCommands: true);
         if (composer.TextIsOffensive)
-            draftError = "The game rejected this text.";
+            draftFeedback = "The game rejected this text.";
         else if (!confirmed && gps.Rule == GpsSharing.Confirm && sendButton.Enabled)
         {
             ChatState.ConfirmGps(CurrentDraft, gps.Channel, () => Send(true));
             return;
         }
-        else if (state.Send(channel, target, CurrentDraft, out draftError))
+        else
         {
-            drafts.Remove((channel, target));
-            composer.Text = new StringBuilder();
+            var text = CurrentDraft;
+            if (state.Send(channel, target, text, out var feedback))
+            {
+                state.SentInputs.Push(text);
+                composer.Text = new StringBuilder();
+                drafts.Remove((channel, target));
+            }
+            // Clearing the composer raises TextChanged, which dismisses old feedback.
+            draftFeedback = feedback;
         }
         screen.FocusedControl = composer;
         UpdateComposer();
@@ -669,7 +682,7 @@ internal sealed partial class CommsPage
         EnterConversation();
         state.Remember(channel, target);
         focusedMessage = null;
-        draftError = null;
+        draftFeedback = null;
         author = "";
         BuildConversationPage(true);
     }

@@ -277,24 +277,24 @@ internal sealed partial class ChatState
         ChatChannel channel,
         long target,
         string draft,
-        out string error,
+        out string feedback,
         bool chatCommands = true,
         bool protectGlobalGps = true,
         bool noteCommand = true
     )
     {
-        error = null;
+        feedback = null;
         if (string.IsNullOrWhiteSpace(draft))
             return false;
         if (draft.Length > TextLimit)
         {
-            error = "Messages can contain up to 200 characters.";
+            feedback = "Messages can contain up to 200 characters.";
             return false;
         }
         var gps = GpsRule(channel, draft, chatCommands, protectGlobalGps);
         if (gps.Rule == GpsSharing.Deny)
         {
-            error = GpsWarning(gps.Channel);
+            feedback = GpsWarning(gps.Channel);
             return false;
         }
         var canSend =
@@ -303,7 +303,7 @@ internal sealed partial class ChatState
                 : CanSend(channel, target);
         if (!canSend)
         {
-            error = "This conversation is unavailable.";
+            feedback = "This conversation is unavailable.";
             return false;
         }
 
@@ -323,11 +323,10 @@ internal sealed partial class ChatState
             MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, draft, ref sendToOthers);
         if (!sendToOthers)
         {
-            if (CommandReplies.IsCommand(draft))
-                return true;
-
-            error = "A mod handled this text. Comms didn't send it.";
-            return false;
+            // The mod may have run a command or sent its own copy.
+            if (chatCommands && !CommandReplies.IsCommand(draft))
+                feedback = "A mod handled this text. Press Up to recall it.";
+            return true;
         }
 
         if (chatCommands && channel == ChatChannel.Private && CommandReplies.IsCommand(draft))
