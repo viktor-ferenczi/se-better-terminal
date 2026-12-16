@@ -448,7 +448,26 @@ Expect(Enter(false, false, true, "\r"), false, "Enter character after the key pr
 Expect(Enter(false, false, false, "\n"), true, "Ctrl+Enter tap seen only as its character");
 Expect(Enter(false, false, false, "a"), false, "other typed characters");
 Expect(Enter(false, false, false, ""), false, "no input");
+var enterRepeated = plugin
+    .GetType("ClientPlugin.Comms.EnterKey", true)!
+    .GetMethod("Repeated", hiddenStatic)!;
+bool Repeat(bool newPress, bool held, bool was, string text)
+{
+    var input = DispatchProxy.Create(inputType, typeof(FakeInput));
+    var fake = (FakeInput)input;
+    fake.Results["IsNewKeyPressed"] = newPress;
+    fake.Results["IsKeyPress"] = held;
+    fake.Results["WasKeyPress"] = was;
+    fake.Results["get_TextInput"] = Activator.CreateInstance(textInputType, text.ToList())!;
+    return (bool)enterRepeated.Invoke(null, [input])!;
+}
+Expect(Repeat(false, true, true, "\r"), true, "key repeat while Enter is held");
+Expect(Repeat(false, false, true, "\r"), true, "Enter character a frame after the press");
+Expect(Repeat(true, true, false, "\r"), false, "the press itself");
+Expect(Repeat(false, false, false, "\r"), false, "a missed press");
+Expect(Repeat(false, true, true, "a"), false, "other characters while Enter is held");
 Console.WriteLine("PASS Enter sends even when only its character reaches the frame");
+Console.WriteLine("PASS late or repeated Enter characters are not line breaks where Enter sends");
 
 object NewReplies() => Activator.CreateInstance(repliesType, nonPublic: true)!;
 void Remember(object replies, object command) =>

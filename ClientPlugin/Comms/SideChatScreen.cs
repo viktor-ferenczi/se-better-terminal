@@ -300,6 +300,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     Submit();
                 return;
             }
+            if (draft.HasFocus && !control && !shift && EnterKey.Repeated(input))
+                return;
         }
         base.HandleInput(receivedFocusInThisUpdate);
     }

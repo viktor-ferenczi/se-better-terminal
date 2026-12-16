@@ -15,8 +15,20 @@ internal static class EnterKey
     {
         if (input.IsNewKeyPressed(MyKeys.Enter))
             return true;
-        if (input.IsKeyPress(MyKeys.Enter) || input.WasKeyPress(MyKeys.Enter))
-            return false;
+        return !Seen(input) && HasCharacter(input);
+    }
+
+    // An Enter character for a press already handled: one that arrives a frame
+    // after the key-down, or the key repeat while Enter is held. Where Enter
+    // sends, the draft must not get it as a line break.
+    internal static bool Repeated(IMyInput input) =>
+        !input.IsNewKeyPressed(MyKeys.Enter) && Seen(input) && HasCharacter(input);
+
+    private static bool Seen(IMyInput input) =>
+        input.IsKeyPress(MyKeys.Enter) || input.WasKeyPress(MyKeys.Enter);
+
+    private static bool HasCharacter(IMyInput input)
+    {
         foreach (var character in input.TextInput)
             if (character is '\r' or '\n')
                 return true;
