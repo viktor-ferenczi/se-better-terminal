@@ -407,6 +407,24 @@ foreach (
     Expect((bool)isCommand.Invoke(null, [text])!, wanted, $"IsCommand({text})");
 Console.WriteLine("PASS commands are told from chat and from the game's channel commands");
 
+// DIS-0172: a line break in a command hung Build Info's /bi parser.
+var forSending = repliesType.GetMethod("ForSending", hiddenStatic)!;
+foreach (
+    var (text, wanted) in new[]
+    {
+        ("/bi cn", "/bi cn"),
+        ("/bi cn\n", "/bi cn"),
+        ("/bi cn\r\n", "/bi cn"),
+        ("/bi\ncn", "/bi cn"),
+        ("\n/bi cn", "/bi cn"),
+        ("!oct\n\nstatus", "!oct status"),
+        ("hello\nthere", "hello\nthere"),
+        ("/w Bob hi\nthere", "/w Bob hi\nthere"),
+    }
+)
+    Expect((string)forSending.Invoke(null, [text])!, wanted, $"ForSending({text})");
+Console.WriteLine("PASS commands are sent on one line, chat keeps its line breaks");
+
 object NewReplies() => Activator.CreateInstance(repliesType, nonPublic: true)!;
 void Remember(object replies, object command) =>
     repliesType.GetMethod("Remember", hidden)!.Invoke(replies, [command]);
