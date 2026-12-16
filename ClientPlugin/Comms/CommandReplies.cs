@@ -32,7 +32,7 @@ internal sealed class CommandReplies
 
     // The stock chat box is single-line, so mods never expect a line break in
     // a command. Build Info's /bi parser hangs on one (DIS-0172). Commands go
-    // out on one line; other text keeps its lines.
+    // out on one line without surrounding spaces; other text keeps its lines.
     internal static string ForSending(string text) =>
         IsCommand(text)
             ? string.Join(
