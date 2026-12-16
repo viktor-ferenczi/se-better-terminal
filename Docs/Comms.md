@@ -29,6 +29,10 @@ In a private conversation, commands starting with `!` or `/` that the game
 and mods leave unhandled go to the server alone. The game's channel
 shortcuts `/g`, `/f` and `/w` still send chat.
 
+Line breaks in a command become spaces when it is sent. The stock chat
+can't put a line break in a command, and some mods hang on one. Ordinary
+messages keep their line breaks.
+
 ## Side Chat
 
 Side Chat stays on the gameplay HUD and shows the most recently selected public
