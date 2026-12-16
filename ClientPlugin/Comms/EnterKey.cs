@@ -9,7 +9,8 @@ internal static class EnterKey
     // one long frame never shows as a new key press, yet its '\r' still arrives
     // and the multiline draft turns it into a line break instead of a send
     // (SE-2814). Count that character as the press when the key was not seen
-    // down in this frame or the one before.
+    // down in this frame or the one before. Windows sends Enter as '\r' and
+    // Ctrl+Enter as '\n'.
     internal static bool Pressed(IMyInput input)
     {
         if (input.IsNewKeyPressed(MyKeys.Enter))
@@ -17,7 +18,7 @@ internal static class EnterKey
         if (input.IsKeyPress(MyKeys.Enter) || input.WasKeyPress(MyKeys.Enter))
             return false;
         foreach (var character in input.TextInput)
-            if (character == '\r')
+            if (character is '\r' or '\n')
                 return true;
         return false;
     }

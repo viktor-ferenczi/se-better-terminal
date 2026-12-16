@@ -445,6 +445,7 @@ Expect(Enter(true, true, false, ""), true, "Enter key press");
 Expect(Enter(false, false, false, "\r"), true, "Enter tap seen only as its character");
 Expect(Enter(false, true, false, "\r"), false, "Enter character while the key is held");
 Expect(Enter(false, false, true, "\r"), false, "Enter character after the key press frame");
+Expect(Enter(false, false, false, "\n"), true, "Ctrl+Enter tap seen only as its character");
 Expect(Enter(false, false, false, "a"), false, "other typed characters");
 Expect(Enter(false, false, false, ""), false, "no input");
 Console.WriteLine("PASS Enter sends even when only its character reaches the frame");

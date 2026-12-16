@@ -275,7 +275,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     SelectChannel(Channels[next]);
                     return;
                 }
-                if (input.IsNewKeyPressed(MyKeys.Enter))
+                if (EnterKey.Pressed(input))
                 {
                     if (
                         CommsFeature.OpenTerminalComms(
