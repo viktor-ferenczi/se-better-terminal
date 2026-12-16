@@ -275,7 +275,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     SelectChannel(Channels[next]);
                     return;
                 }
-                if (input.IsNewKeyPressed(MyKeys.Enter))
+                if (EnterKey.Pressed(input))
                 {
                     if (
                         CommsFeature.OpenTerminalComms(
@@ -290,7 +290,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             }
             if (draft.RecallSent())
                 return;
-            if (draft.HasFocus && !control && input.IsNewKeyPressed(MyKeys.Enter))
+            if (draft.HasFocus && !control && EnterKey.Pressed(input))
             {
                 if (shift)
                     draft.InsertChar(compositionEnd: true, '\n');
@@ -300,6 +300,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
                     Submit();
                 return;
             }
+            if (draft.HasFocus && !control && !shift && EnterKey.Repeated(input))
+                return;
         }
         base.HandleInput(receivedFocusInThisUpdate);
     }

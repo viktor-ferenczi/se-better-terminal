@@ -211,7 +211,7 @@ internal sealed partial class CommsPage
         if (
             composer.HasFocus
             && !composer.IsImeActive
-            && input.IsNewKeyPressed(MyKeys.Enter)
+            && EnterKey.Pressed(input)
             && !input.IsAnyAltKeyPressed()
         )
         {
@@ -222,6 +222,17 @@ internal sealed partial class CommsPage
                 composer.KeypressEnter(false);
             return true;
         }
+
+        // Where plain Enter sends, a late or repeated Enter character is no line break.
+        if (
+            composer.HasFocus
+            && !composer.IsImeActive
+            && !ctrl
+            && !state.Options.CtrlEnter
+            && !input.IsAnyShiftKeyPressed()
+            && EnterKey.Repeated(input)
+        )
+            return true;
 
         return false;
     }

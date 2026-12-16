@@ -425,6 +425,50 @@ foreach (
     Expect((string)forSending.Invoke(null, [text])!, wanted, $"ForSending({text})");
 Console.WriteLine("PASS commands are sent on one line, chat keeps its line breaks");
 
+// SE-2814: an Enter tap inside one long frame shows only as its '\r' character.
+var inputType = Type.GetType("VRage.Input.IMyInput, VRage.Input", true)!;
+var enterPressed = plugin
+    .GetType("ClientPlugin.Comms.EnterKey", true)!
+    .GetMethod("Pressed", hiddenStatic)!;
+var textInputType = inputType.GetProperty("TextInput")!.PropertyType;
+bool Enter(bool newPress, bool held, bool was, string text)
+{
+    var input = DispatchProxy.Create(inputType, typeof(FakeInput));
+    var fake = (FakeInput)input;
+    fake.Results["IsNewKeyPressed"] = newPress;
+    fake.Results["IsKeyPress"] = held;
+    fake.Results["WasKeyPress"] = was;
+    fake.Results["get_TextInput"] = Activator.CreateInstance(textInputType, text.ToList())!;
+    return (bool)enterPressed.Invoke(null, [input])!;
+}
+Expect(Enter(true, true, false, ""), true, "Enter key press");
+Expect(Enter(false, false, false, "\r"), true, "Enter tap seen only as its character");
+Expect(Enter(false, true, false, "\r"), false, "Enter character while the key is held");
+Expect(Enter(false, false, true, "\r"), false, "Enter character after the key press frame");
+Expect(Enter(false, false, false, "\n"), true, "Ctrl+Enter tap seen only as its character");
+Expect(Enter(false, false, false, "a"), false, "other typed characters");
+Expect(Enter(false, false, false, ""), false, "no input");
+var enterRepeated = plugin
+    .GetType("ClientPlugin.Comms.EnterKey", true)!
+    .GetMethod("Repeated", hiddenStatic)!;
+bool Repeat(bool newPress, bool held, bool was, string text)
+{
+    var input = DispatchProxy.Create(inputType, typeof(FakeInput));
+    var fake = (FakeInput)input;
+    fake.Results["IsNewKeyPressed"] = newPress;
+    fake.Results["IsKeyPress"] = held;
+    fake.Results["WasKeyPress"] = was;
+    fake.Results["get_TextInput"] = Activator.CreateInstance(textInputType, text.ToList())!;
+    return (bool)enterRepeated.Invoke(null, [input])!;
+}
+Expect(Repeat(false, true, true, "\r"), true, "key repeat while Enter is held");
+Expect(Repeat(false, false, true, "\r"), true, "Enter character a frame after the press");
+Expect(Repeat(true, true, false, "\r"), false, "the press itself");
+Expect(Repeat(false, false, false, "\r"), false, "a missed press");
+Expect(Repeat(false, true, true, "a"), false, "other characters while Enter is held");
+Console.WriteLine("PASS Enter sends even when only its character reaches the frame");
+Console.WriteLine("PASS late or repeated Enter characters are not line breaks where Enter sends");
+
 object NewReplies() => Activator.CreateInstance(repliesType, nonPublic: true)!;
 void Remember(object replies, object command) =>
     repliesType.GetMethod("Remember", hidden)!.Invoke(replies, [command]);
@@ -595,4 +639,16 @@ static class Png
         }
         return (rgba, width);
     }
+}
+
+// Answers IMyInput calls from a table, default values for the rest.
+public class FakeInput : DispatchProxy
+{
+    public Dictionary<string, object> Results { get; } = new();
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+        Results.TryGetValue(method!.Name, out var result) ? result
+        : method.ReturnType.IsValueType && method.ReturnType != typeof(void)
+            ? Activator.CreateInstance(method.ReturnType)
+        : null;
 }
