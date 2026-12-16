@@ -211,7 +211,7 @@ internal sealed partial class CommsPage
         if (
             composer.HasFocus
             && !composer.IsImeActive
-            && input.IsNewKeyPressed(MyKeys.Enter)
+            && EnterKey.Pressed(input)
             && !input.IsAnyAltKeyPressed()
         )
         {

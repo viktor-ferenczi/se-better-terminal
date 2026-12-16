@@ -290,7 +290,7 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             }
             if (draft.RecallSent())
                 return;
-            if (draft.HasFocus && !control && input.IsNewKeyPressed(MyKeys.Enter))
+            if (draft.HasFocus && !control && EnterKey.Pressed(input))
             {
                 if (shift)
                     draft.InsertChar(compositionEnd: true, '\n');
