@@ -30,6 +30,20 @@ internal sealed class CommandReplies
             && first is not ("/g" or "/f" or "/w");
     }
 
+    // The stock chat box is single-line, so mods never expect a line break in
+    // a command. Build Info's /bi parser hangs on one (DIS-0172). Commands go
+    // out on one line without surrounding spaces; other text keeps its lines.
+    internal static string ForSending(string text) =>
+        IsCommand(text)
+            ? string.Join(
+                ' ',
+                text.Split(
+                    new[] { '\r', '\n' },
+                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+                )
+            )
+            : text;
+
     internal void Remember(ChatEntry command)
     {
         commands.Add(command);

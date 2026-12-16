@@ -186,6 +186,7 @@ internal sealed partial class ChatState
         bool protectGlobalGps
     )
     {
+        text = CommandReplies.ForSending(text);
         if (channel is ChatChannel.Global or ChatChannel.Faction)
             return Send(
                 channel.Value,

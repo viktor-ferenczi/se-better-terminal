@@ -286,6 +286,7 @@ internal sealed partial class ChatState
         feedback = null;
         if (string.IsNullOrWhiteSpace(draft))
             return false;
+        draft = CommandReplies.ForSending(draft);
         if (draft.Length > TextLimit)
         {
             feedback = "Messages can contain up to 200 characters.";
