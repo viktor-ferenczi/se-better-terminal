@@ -36,11 +36,8 @@ internal sealed class CommandReplies
     internal static string ForSending(string text) =>
         IsCommand(text)
             ? string.Join(
-                ' ',
-                text.Split(
-                    new[] { '\r', '\n' },
-                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
-                )
+                " ",
+                text.Split('\r', '\n').Select(line => line.Trim()).Where(line => line.Length != 0)
             )
             : text;
 
