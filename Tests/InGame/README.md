@@ -110,3 +110,18 @@ in the same slot. The rig edits the recalled text, checks the transcript and ver
 that the NPC receives one private message. It also checks that the mod answers
 `!probe` and that neither `!probe` nor the unhandled `!unclaimedprobe` reaches
 the NPC. Without `RIG_SEBOT`, the summary marks the NPC check as skipped.
+
+Some mods take every chat line while their HUD menu is open. Build Vision
+does it from the moment Ctrl opens its peek on a nearby block. Ctrl+Enter
+then opens Comms over the peek, and Build Vision stops reading input, so
+the menu stays open and the whisper never goes out (SE-2884).
+`hud_guard_rig.py` uses `chat_rig.py`'s server and client and a sebot NPC
+from `RIG_SEBOT`. It whispers a GPS to the NPC from Comms twice, first
+while ChatProbe's guard takes every line, then over a stuck Build Vision
+menu. Build Vision and Rich HUD Master load as client mods from the
+workshop folder next to the game. Their ids are in `RIG_MODS`. Set it
+empty to skip the Build Vision step.
+
+```sh
+uv run --with httpx python Tests/InGame/hud_guard_rig.py --evidence evidence
+```
