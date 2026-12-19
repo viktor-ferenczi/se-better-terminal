@@ -20,6 +20,9 @@ In Global, Faction and private conversations, a mod can handle a line
 itself. It might run a command or post an edited copy. Comms clears the
 input so pressing Enter again won't repeat the action. If the mod took
 an ordinary line, Comms shows a notice. Press **Up** to recall the text.
+In **Terminal → Comms**, a mod that takes every line, like Build Vision
+with its menu left open behind the Terminal, is ignored and the message
+goes out.
 
 Comms and Side Chat share the last 20 messages and commands you entered,
 including lines handled by mods. **Up** and **Down** move through them.

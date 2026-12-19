@@ -41,6 +41,10 @@ namespace ChatProbe;
 // direct ID|NAME    Selects Side Chat's whisper conversation with identity ID,
 //                   which needs no player online.
 // global            Selects Side Chat's Global tab.
+// guard on|off      Takes every chat line while on, as Build Vision does
+//                   while its menu is open (SE-2884). Counted in "handled".
+// buildvision       Whether Build Vision's menu counts as open, the flag its
+//                   chat hook checks, or "absent" without the mod.
 // rowfit            How far the open Side Chat's message texts reach below (+) or
 //                   end above (-) their rows, in pixels, the largest difference:
 //                   "<rows> rows, worst <px> px: <text>" (DIS-0145).
@@ -149,6 +153,20 @@ public class Probe : IPlugin
                 return "done";
             case "rowfit":
                 return RowFit();
+            case "guard":
+                guard = argument == "on";
+                return "done";
+            case "buildvision":
+                return AppDomain
+                        .CurrentDomain.GetAssemblies()
+                        .Select(assembly =>
+                            assembly.GetType("DarkHelmet.BuildVision2.QuickActionHudSpace")
+                        )
+                        .FirstOrDefault(type => type != null)
+                        ?.GetProperty("Open", All)
+                        ?.GetValue(null)
+                        ?.ToString()
+                    ?? "absent";
             case "global":
                 var select = SideChatSession().GetType().GetMethod("Select", All);
                 var audience = Enum.Parse(select.GetParameters()[0].ParameterType, "Global");
@@ -160,9 +178,16 @@ public class Probe : IPlugin
 
     private static bool hooked;
     private static int handled;
+    private static bool guard;
 
     private static void Entered(string text, ref bool sendToOthers)
     {
+        if (guard)
+        {
+            handled++;
+            sendToOthers = false;
+            return;
+        }
         // Simulate a HUD mod that consumes ordinary input while its menu is open.
         if (text == "Are you open?" || text == ".help")
         {

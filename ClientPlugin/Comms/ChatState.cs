@@ -15,7 +15,6 @@ using Sandbox.Game.Gui;
 using Sandbox.Game.Multiplayer;
 using Sandbox.Game.World;
 using Sandbox.Graphics.GUI;
-using Sandbox.ModAPI;
 using VRage.FileSystem;
 using VRage.Game.ModAPI;
 using VRage.GameServices;
@@ -319,10 +318,10 @@ internal sealed partial class ChatState
             return true;
         }
 
-        var sendToOthers = true;
-        if (chatCommands || channel != ChatChannel.Private)
-            MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, draft, ref sendToOthers);
-        if (!sendToOthers)
+        if (
+            (chatCommands || channel != ChatChannel.Private)
+            && ModChatHooks.Taken(player.Id.SteamId, draft)
+        )
         {
             // The mod may have run a command or sent its own copy.
             if (chatCommands && !CommandReplies.IsCommand(draft))
