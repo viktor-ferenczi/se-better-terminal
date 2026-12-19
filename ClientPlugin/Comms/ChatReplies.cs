@@ -7,7 +7,6 @@ using Sandbox.Engine.Multiplayer;
 using Sandbox.Engine.Networking;
 using Sandbox.Game.Gui;
 using Sandbox.Game.Multiplayer;
-using Sandbox.ModAPI;
 using VRage.Network;
 
 namespace ClientPlugin.Comms;
@@ -210,9 +209,7 @@ internal sealed partial class ChatState
         }
 
         NoteCommand(channel, target, text);
-        var sendToOthers = true;
-        MyAPIUtilities.Static.EnterMessage(player.Id.SteamId, text, ref sendToOthers);
-        if (sendToOthers)
+        if (!ModChatHooks.Taken(player.Id.SteamId, text))
             SendServerCommand(text);
         return true;
     }

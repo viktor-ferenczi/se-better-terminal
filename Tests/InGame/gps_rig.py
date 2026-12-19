@@ -28,12 +28,20 @@ DIALOG = "MyGuiScreenMessageBox"
 def rules(client, **values):
     """Set the rules in Comms settings, like rules(client, CommsGlobalGps=DENY)"""
     client.click("Comms settings")
-    wait(lambda: client.control("CommsGlobalGps"), "Comms settings have no GPS rule for Global")
-    assert client.control("CommsFactionGps"), "Comms settings have no GPS rule for Faction"
+    wait(
+        lambda: client.control("CommsGlobalGps"),
+        "Comms settings have no GPS rule for Global",
+    )
+    assert client.control(
+        "CommsFactionGps"
+    ), "Comms settings have no GPS rule for Faction"
     for name, value in values.items():
         client.set(name, value)
     client.click("Save settings")
-    wait(lambda: client.control("BetterChatDraft"), "Comms settings did not return to the composer")
+    wait(
+        lambda: client.control("BetterChatDraft"),
+        "Comms settings did not return to the composer",
+    )
 
 
 def shot(client, evidence, name):
@@ -82,7 +90,9 @@ def check_comms(client, channel, setting, stamp, evidence):
     assert 190 <= len(longest) <= 200
     client.type_draft(longest)
     client.press("Enter")
-    wait(lambda: client.screen() == DIALOG, "Confirm did not ask about the long message")
+    wait(
+        lambda: client.screen() == DIALOG, "Confirm did not ask about the long message"
+    )
     shot(client, evidence, f"confirm-long-{channel.lower()}.png")
     answer(client, "Yes")
     wait(lambda: sent(client, longest), "Yes did not send the long message")
@@ -118,14 +128,18 @@ def warned(client, channel, after):
 
 def last_notification(client):
     return max(
-        (row["sequence"] for row in client.read("hud/notifications")["notifications"]), default=0
+        (row["sequence"] for row in client.read("hud/notifications")["notifications"]),
+        default=0,
     )
 
 
 def hud_chat(client, message):
     client.gameplay()
     client.press("Enter", "LeftShift")
-    wait(lambda: client.screen() == "MyGuiScreenChat", "The HUD shortcut did not open native chat")
+    wait(
+        lambda: client.screen() == "MyGuiScreenChat",
+        "The HUD shortcut did not open native chat",
+    )
     # Text queued right after the chat box opens is sometimes dropped, so type again while it is empty.
     for _ in range(3):
         client.write("input/state", {"mode": "enqueue", "text": message})
@@ -133,7 +147,9 @@ def hud_chat(client, message):
             wait(lambda: client.draft() == message, "", timeout=3)
             break
         except AssertionError:
-            assert not client.draft(), f"HUD chat has {client.draft()!r} instead of {message!r}"
+            assert (
+                not client.draft()
+            ), f"HUD chat has {client.draft()!r} instead of {message!r}"
             print("NOTE the HUD chat dropped the typed text, typing it again")
     else:
         raise AssertionError(f"Draft {message!r} did not reach the HUD chat")
@@ -163,7 +179,10 @@ def check_hud(client, stamp, evidence):
     denied = f"GPS:HudDeny{stamp}:1:2:3:"
     before = last_notification(client)
     hud_chat(client, denied)
-    wait(lambda: warned(client, "Global", before), "Deny shows no warning in the HUD chat")
+    wait(
+        lambda: warned(client, "Global", before),
+        "Deny shows no warning in the HUD chat",
+    )
     assert client.screen() != DIALOG, "Deny asked for confirmation in the HUD chat"
     assert not sent(client, denied), "Deny sent the HUD message"
     shot(client, evidence, "deny-hud.png")
@@ -183,11 +202,17 @@ def check_stock_terminal(client, stamp):
     rules(client, CommsGlobalGps=CONFIRM)
     message = f"GPS:Stock{stamp}:1:2:3:"
     stock_send(client, message)
-    wait(lambda: client.screen() == DIALOG, "Confirm did not ask in the stock terminal chat")
+    wait(
+        lambda: client.screen() == DIALOG,
+        "Confirm did not ask in the stock terminal chat",
+    )
     answer(client, "No")
     assert not sent(client, message), "No still sent the stock terminal message"
     stock_send(client, message)
-    wait(lambda: client.screen() == DIALOG, "Confirm did not ask again in the stock terminal chat")
+    wait(
+        lambda: client.screen() == DIALOG,
+        "Confirm did not ask again in the stock terminal chat",
+    )
     answer(client, "Yes")
     wait(lambda: sent(client, message), "Yes did not send from the stock terminal chat")
     print("PASS Stock terminal chat Confirm: No blocks, Yes sends")
@@ -197,9 +222,12 @@ def check_stock_terminal(client, stamp):
     before = last_notification(client)
     stock_send(client, denied)
     wait(
-        lambda: warned(client, "Global", before), "Deny shows no warning in the stock terminal chat"
+        lambda: warned(client, "Global", before),
+        "Deny shows no warning in the stock terminal chat",
     )
-    assert client.screen() != DIALOG, "Deny asked for confirmation in the stock terminal chat"
+    assert (
+        client.screen() != DIALOG
+    ), "Deny asked for confirmation in the stock terminal chat"
     assert not sent(client, denied), "Deny sent the stock terminal message"
     print("PASS Stock terminal chat Deny: blocked with a warning")
 
@@ -217,10 +245,16 @@ def main():
     client.enhanced()
     try:
         client.click("Comms settings")
-        wait(lambda: client.control("CommsGlobalGps"), "Comms settings have no GPS rule for Global")
+        wait(
+            lambda: client.control("CommsGlobalGps"),
+            "Comms settings have no GPS rule for Global",
+        )
         shot(client, args.evidence, "settings.png")
         client.click("Cancel")
-        wait(lambda: client.control("BetterChatDraft"), "Cancel did not return to the composer")
+        wait(
+            lambda: client.control("BetterChatDraft"),
+            "Cancel did not return to the composer",
+        )
         check_comms(client, "Global", "CommsGlobalGps", stamp, args.evidence)
         if args.faction:
             check_comms(client, "Faction", "CommsFactionGps", stamp, args.evidence)

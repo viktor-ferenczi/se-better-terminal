@@ -528,6 +528,52 @@ Expect(CommandOf(two, toFirst), first, "reply before the next command");
 Expect(CommandOf(two, toSecond), second, "reply after the next command");
 Console.WriteLine("PASS server replies follow the command they answer, in its conversation");
 
+// SE-2884: Build Vision's hook took every chat line while its peek menu was
+// stuck open under the Terminal, so a whisper with a GPS never went out.
+var claim = plugin
+    .GetType("ClientPlugin.Comms.ModChatHooks", true)!
+    .GetMethod("Claim", hiddenStatic)!;
+var calls = new List<string>();
+(string, Func<string, bool>) Hook(string name, Func<string, bool> takes) =>
+    (
+        name,
+        text =>
+        {
+            calls.Add($"{name}:{text}");
+            return takes(text);
+        }
+    );
+var stuckMenu = Hook("menu", _ => true);
+var helpCommand = Hook("help", text => text == ".help");
+var brokenProbe = Hook(
+    "broken",
+    text => text == "hi" ? true : throw new InvalidOperationException()
+);
+const string whisper = "I'm next to your ship: GPS:Viktor #1:1:2:3:#FF75C9F1:";
+foreach (
+    var (text, hooks, taken, ignored) in new[]
+    {
+        (whisper, new[] { stuckMenu }, false, "menu"),
+        (whisper, new[] { helpCommand }, false, ""),
+        (".help", new[] { helpCommand }, true, ""),
+        (".help", new[] { stuckMenu, helpCommand }, true, "menu"),
+        ("hi", new[] { brokenProbe }, true, ""),
+    }
+)
+{
+    calls.Clear();
+    var result = claim.Invoke(null, [text, hooks.ToList()])!;
+    var (gotTaken, gotIgnored) = ((bool, List<string>))result;
+    Expect(gotTaken, taken, $"Claim({text}) taken");
+    Expect(string.Join(",", gotIgnored), ignored, $"Claim({text}) ignored");
+    Expect(
+        calls.Count(call => call.EndsWith(":" + text)),
+        hooks.Length,
+        $"Claim({text}) runs every hook once"
+    );
+}
+Console.WriteLine("PASS a hook that takes every chat line does not stop a message in the Terminal");
+
 // Enough of PNG for Steam's avatars: 8 bits per channel, palette, gray,
 // RGB or RGBA, not interlaced.
 static class Png
