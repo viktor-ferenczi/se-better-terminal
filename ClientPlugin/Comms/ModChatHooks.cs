@@ -14,7 +14,7 @@ namespace ClientPlugin.Comms;
 internal static class ModChatHooks
 {
     // No mod command starts with a word joiner.
-    private const string Probe = "⁠";
+    private const string Probe = "\u2060";
 
     private const BindingFlags Field = BindingFlags.Instance | BindingFlags.NonPublic;
     private static readonly FieldInfo Entered = typeof(MyAPIUtilities).GetField(

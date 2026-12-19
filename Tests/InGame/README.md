@@ -118,9 +118,10 @@ the menu stays open and the whisper never goes out (SE-2884).
 `hud_guard_rig.py` uses `chat_rig.py`'s server and client and a sebot NPC
 from `RIG_SEBOT`. It whispers a GPS to the NPC from Comms twice, first
 while ChatProbe's guard takes every line, then over a stuck Build Vision
-menu. Build Vision and Rich HUD Master load as client mods from the
-workshop folder next to the game. Their ids are in `RIG_MODS`. Set it
-empty to skip the Build Vision step.
+menu, opened by holding Ctrl on the respawn pod after leaving it. Build
+Vision and Rich HUD Master load as client mods from the workshop folder
+next to the game. Their ids are in `RIG_MODS`. Set it empty to skip the
+Build Vision step.
 
 ```sh
 uv run --with httpx python Tests/InGame/hud_guard_rig.py --evidence evidence

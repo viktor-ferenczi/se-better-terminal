@@ -10,9 +10,10 @@ Checks:
   the mod notice.
 - Text that a mod really handles ("Are you open?") still gets the notice.
 - With Build Vision and Rich HUD Master as client mods (their workshop folders
-  next to the game's, ids in RIG_MODS): holding Ctrl on a nearby block opens
-  Build Vision's peek, Ctrl+Enter opens Comms over it, the menu stays open, and
-  the whisper still reaches the NPC. This is the live report's sequence.
+  next to the game's, ids in RIG_MODS): the character leaves the respawn pod,
+  holding Ctrl on the pod opens Build Vision's peek, Ctrl+Enter opens Comms
+  over it, the menu stays open, and the whisper still reaches the NPC. This is
+  the live report's sequence.
 
 Environment: as chat_rig.py, plus RIG_SEBOT (required) and RIG_MODS
 (comma-separated workshop ids, default Rich HUD Master and Build Vision; empty
@@ -33,6 +34,9 @@ from pathlib import Path
 import chat_rig as rig
 from chat_rig import check, probe, wait_probe
 from comms_rig import Client, private, wait
+
+# The test world runs in experimental mode, a client that doesn't is refused
+rig.CLIENT_CFG["ExperimentalMode"] = "True"
 
 NPC = "Lazy Brooks"
 NPC_PORT = rig.REMOTE_PORT + 1
