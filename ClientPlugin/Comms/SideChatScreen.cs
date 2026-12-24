@@ -609,8 +609,10 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         Select(SideChatAudience.Direct, peer);
     }
 
+    private long OwnFaction => state.Faction?.FactionId ?? 0;
+
     private void SelectChannel(SideChatAudience audience) =>
-        Select(audience, audience == SideChatAudience.Faction ? state.Faction?.FactionId ?? 0 : 0);
+        Select(audience, audience == SideChatAudience.Faction ? OwnFaction : 0);
 
     private void Select(SideChatAudience audience, long target)
     {
@@ -731,10 +733,17 @@ internal sealed class SideChatScreen : MyGuiScreenBase
 
     private string Unavailable()
     {
-        var (audience, target) = Selection;
         // Commands go to mods and the server, not to the conversation.
-        if (CommandReplies.IsCommand(session.Draft(Selection)))
+        // A channel command picks its own conversation, see TryRoute.
+        var text = session.Draft(Selection);
+        if (CommandReplies.IsCommand(text) || ChannelCommand.TryParse(text, out _, out _))
             return state.CanSend(ChatChannel.Global, 0) ? null : "Text chat is unavailable.";
+        return Unavailable(Selection);
+    }
+
+    private string Unavailable((SideChatAudience Audience, long Target) key)
+    {
+        var (audience, target) = key;
         return audience switch
         {
             SideChatAudience.Direct when target == 0 =>
@@ -764,12 +773,18 @@ internal sealed class SideChatScreen : MyGuiScreenBase
         };
         var text = session.Draft(Selection);
         var unavailable = Unavailable();
-        var channel = GameChannel(audience);
-        var blocked = channel.HasValue && Rule(channel.Value, text) == GpsSharing.Deny;
+        // A channel command is held to the rule of the channel it names.
+        var gps = state.GpsRule(
+            GameChannel(audience) ?? ChatChannel.Private,
+            text,
+            chatCommands: true,
+            protectGlobalGps: CommsFeature.TerminalEnabled
+        );
+        var blocked = gps.Rule == GpsSharing.Deny;
         var status =
             unavailable
             ?? sendError
-            ?? (blocked ? ChatState.GpsWarning(channel.Value) : null)
+            ?? (blocked ? ChatState.GpsWarning(gps.Channel) : null)
             ?? (
                 text.Length > ChatState.TextLimit
                     ? "Messages can contain up to 200 characters."
@@ -798,9 +813,8 @@ internal sealed class SideChatScreen : MyGuiScreenBase
     {
         if (!canSubmit || !CommsFeature.SideChatEnabled)
             return;
-        var key = Selection;
-        var text = session.Draft(key);
-        var channel = GameChannel(key.Audience);
+        var from = Selection;
+        var typed = session.Draft(from);
         if (draft.TextIsOffensive)
         {
             sendError = "The game rejected this text.";
@@ -808,48 +822,113 @@ internal sealed class SideChatScreen : MyGuiScreenBase
             return;
         }
 
+        if (!TryRoute(typed, out var to, out var text, out sendError))
+        {
+            UpdateComposer();
+            return;
+        }
+
+        var channel = GameChannel(to.Audience);
         if (channel.HasValue && Rule(channel.Value, text) == GpsSharing.Confirm)
-            ChatState.ConfirmGps(text, channel.Value, () => Send(key, text));
+            ChatState.ConfirmGps(text, channel.Value, () => Send(from, typed, to, text));
         else
-            Send(key, text);
+            Send(from, typed, to, text);
+    }
+
+    // The conversation the typed text goes to and the message itself, which is
+    // empty when a channel command only switches the tab.
+    private bool TryRoute(
+        string typed,
+        out (SideChatAudience Audience, long Target) to,
+        out string text,
+        out string error
+    )
+    {
+        to = Selection;
+        text = typed;
+        error = null;
+        if (!ChannelCommand.TryParse(typed, out var audience, out var rest))
+            return true;
+
+        text = rest;
+        to = (audience, audience == SideChatAudience.Faction ? OwnFaction : 0);
+        if (audience == SideChatAudience.Direct)
+        {
+            var online = state.Roster().Where(player => player.Status == Presence.Online).ToList();
+            var name = ChannelCommand.MatchName(
+                rest,
+                online.Select(player => player.Name),
+                out text
+            );
+            var named = online.Where(player => player.Name == name).ToList();
+            if (named.Count != 1)
+            {
+                error =
+                    rest.Length == 0 ? "Type a player's name after /w."
+                    : named.Count == 0 ? "No online player has that name."
+                    : "Several players have that name. Pick one above.";
+                return false;
+            }
+            to = (audience, named[0].Id);
+        }
+        error = Unavailable(to);
+        return error == null;
     }
 
     private GpsSharing Rule(ChatChannel channel, string text) =>
         state.GpsRule(channel, text, protectGlobalGps: CommsFeature.TerminalEnabled).Rule;
 
-    private void Send((SideChatAudience Audience, long Target) key, string text)
+    private void Send(
+        (SideChatAudience Audience, long Target) from,
+        string typed,
+        (SideChatAudience Audience, long Target) to,
+        string text
+    )
     {
-        if (!CommsFeature.SideChatEnabled || state.SideChat != session || key != Selection)
+        if (!CommsFeature.SideChatEnabled || state.SideChat != session || from != Selection)
             return;
-        var channel = GameChannel(key.Audience);
+        var channel = GameChannel(to.Audience);
         var sent =
-            CommandReplies.IsCommand(text)
-                ? state.SendCommand(
-                    channel,
-                    key.Target,
-                    text,
-                    out sendError,
-                    protectGlobalGps: CommsFeature.TerminalEnabled
-                )
-            : channel.HasValue
-                ? state.Send(
-                    channel.Value,
-                    key.Target,
-                    text,
-                    out sendError,
-                    chatCommands: false,
-                    protectGlobalGps: CommsFeature.TerminalEnabled
-                )
-            : state.SendNearby(text, out sendError);
+            text.Length == 0
+            || (
+                CommandReplies.IsCommand(text)
+                    ? state.SendCommand(
+                        channel,
+                        to.Target,
+                        text,
+                        out sendError,
+                        protectGlobalGps: CommsFeature.TerminalEnabled
+                    )
+                : channel.HasValue
+                    ? state.Send(
+                        channel.Value,
+                        to.Target,
+                        text,
+                        out sendError,
+                        chatCommands: false,
+                        protectGlobalGps: CommsFeature.TerminalEnabled
+                    )
+                : state.SendNearby(text, out sendError)
+            );
         if (sent)
         {
-            state.SentInputs.Push(text);
-            if (session.Draft(key) == text)
-                session.SaveDraft(key, "");
+            state.SentInputs.Push(typed);
+            if (session.Draft(from) == typed)
+                session.SaveDraft(from, "");
             // The composer stays open on the conversation until Escape.
             changingDraft = true;
             draft.Text = new StringBuilder();
             changingDraft = false;
+            if (to != from)
+            {
+                // A mod's notice about the text it took outlives the switch.
+                var notice = sendError;
+                if (to.Audience == SideChatAudience.Direct)
+                    SelectPeer(to.Target, state.PlayerName(to.Target));
+                else
+                    Select(to.Audience, to.Target);
+                sendError = notice;
+            }
         }
         FocusedControl = draft;
         UpdateComposer();

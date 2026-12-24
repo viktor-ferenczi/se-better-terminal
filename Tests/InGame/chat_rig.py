@@ -20,6 +20,8 @@ Checks, by the support ticket they cover:
 - Server (Magnetar) and mod (MessageEntered) commands work from Nearby and a
   whisper conversation and answer there, not in Global.
 - A whisper conversation shows no unrelated server or mod message.
+- `/f` and `/g` switch the tab and send their message to that channel only, and
+  `/w` with an unknown name sends nothing. With RIG_SEBOT, `/w` whispers to the NPC.
 - DIS-0130: after Enter on an empty input the HUD transcript stays up, fades
   out after the (shortened) fade-out time and comes back with a new message.
   Escape hides it at once.
@@ -462,7 +464,9 @@ def respawn(api: RemoteAPI) -> None:
 def probe(command: str, timeout: float = 20) -> str:
     out = PROBE / "out"
     seen = out.read_text() if out.exists() else ""
-    (PROBE / "cmd").write_text(command)
+    # Renamed into place, so the probe never reads a file without its text
+    (PROBE / "cmd.new").write_text(command)
+    (PROBE / "cmd.new").rename(PROBE / "cmd")
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         text = out.read_text() if out.exists() else ""
@@ -586,6 +590,41 @@ def command_checks(chat: Chat) -> None:
         "probe answer" not in rows and rows.count("World saved.") == 0,
         f"last: {rows[-3:]}",
     )
+
+
+def channel_command_checks(chat: Chat) -> None:
+    """/f, /g and /w switch the tab, and their message goes to that channel only."""
+    probe("global")
+    time.sleep(0.5)
+    chat.send("/f rig secret")
+    rows = chat.rows()
+    chat.shot("9-channel-command")
+    check(
+        "/f from Global sends to Faction and opens its tab",
+        FACTION_MESSAGE in rows and rows[-1] == "rig secret",
+        f"last: {rows[-3:]}",
+    )
+    chat.send("/g")
+    rows = chat.rows()
+    check(
+        "/g alone opens Global, which never got the message",
+        "hello two" in rows and not any("rig secret" in row for row in rows),
+        f"last: {rows[-3:]}",
+    )
+    text = "/w Nobody rig whisper"
+    chat.api.type_text(text)
+    wait_probe("draft", lambda d: d == text, timeout=5)
+    chat.api.key("Enter")
+    time.sleep(1)
+    draft, rows = probe("draft"), chat.rows()
+    check(
+        "/w to an unknown player keeps the draft and sends nothing",
+        draft == text and text not in rows,
+        f"draft {draft!r}, last: {rows[-3:]}",
+    )
+    chat.api.key("A", ["LeftControl"])
+    chat.api.key("Delete")
+    wait_probe("draft", lambda d: d == "", timeout=5)
 
 
 def row_fit_check(chat: Chat) -> None:
@@ -738,6 +777,7 @@ def run_checks(chat: Chat) -> None:
         )
     if chat.bt:
         command_checks(chat)
+        channel_command_checks(chat)
 
     # DIS-0130
     chat.leave()
@@ -904,6 +944,28 @@ def whisper_check(client: Client, chat: Chat, sebot: str) -> None:
                 "NPC gets the edited whisper once and neither command",
                 lines == [(message, "Private")],
                 str(lines),
+            )
+
+            # Quick Chat whispers reach 200 m or as far as the radio does
+            client.gameplay()
+            where = npc.read("character")["position"]
+            chat.api.character_teleport(where[0] + 60, where[1], where[2])
+            time.sleep(5)
+            chat.open()
+            probe("global")
+            time.sleep(0.5)
+            text = f"/w {name} from Quick Chat"
+            chat.api.type_text(text)
+            wait_probe("draft", lambda d: d == text, timeout=5)
+            chat.api.key("Enter")
+            time.sleep(2)
+            lines, rows = received()[1:], chat.rows()
+            chat.shot("10-whisper-command")
+            check(
+                "/w with a name of two words whispers the message to that player",
+                lines == [("from Quick Chat", "Private")]
+                and rows[-1] == "from Quick Chat",
+                f"NPC got {lines}, draft {probe('draft')!r}, last: {rows[-3:]}",
             )
     finally:
         bot.terminate()

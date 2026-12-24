@@ -60,8 +60,15 @@ conversation. After a send the composer stays open on the same tab, ready
 for the next message. Enter on an empty input returns to gameplay and leaves
 the messages up until they fade. Escape returns to gameplay and hides them
 until the next message. A yellow border marks the selected tab.
+
+The game's channel commands work in the composer too. `/g` and `/f` open the
+Global or Faction tab, and `/w name` opens the whisper to that online player.
+Text after the command goes out as a message there, so `/f hello` typed in
+Global reaches only your faction. If the message can't be sent, for example
+because no online player has that name, the draft stays where you typed it.
+
 From gameplay, **Shift+Enter** still opens the stock HUD chat by default,
-including Keen's chat commands.
+including Keen's other chat commands.
 Mods see the open composer as the chat input, like the stock chat: Text HUD
 API's mod menu opens with **F2**, and mod key bindings stay quiet while you type.
 
