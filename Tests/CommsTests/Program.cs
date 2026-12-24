@@ -407,6 +407,57 @@ foreach (
     Expect((bool)isCommand.Invoke(null, [text])!, wanted, $"IsCommand({text})");
 Console.WriteLine("PASS commands are told from chat and from the game's channel commands");
 
+// Quick Chat sent "/f secret" as it was typed, to everyone on the Global tab.
+var channelCommand = plugin.GetType("ClientPlugin.Comms.ChannelCommand", true)!;
+var parseChannel = channelCommand.GetMethod("TryParse", hiddenStatic)!;
+foreach (
+    var (text, wanted) in new[]
+    {
+        ("/f", "Faction:"),
+        ("/f secret", "Faction:secret"),
+        ("  /f  two words ", "Faction:two words"),
+        ("/f\none\ntwo", "Faction:one\ntwo"),
+        ("/f !help", "Faction:!help"),
+        ("/g hi", "Global:hi"),
+        ("/w Bob hi", "Direct:Bob hi"),
+        ("/w", "Direct:"),
+        ("/fly", ""),
+        ("/F secret", ""),
+        ("say /f hi", ""),
+        ("hello", ""),
+        ("  ", ""),
+        ("", ""),
+    }
+)
+{
+    object?[] arguments = [text, null, null];
+    var parsed = (bool)parseChannel.Invoke(null, arguments)!;
+    Expect(parsed ? $"{arguments[1]}:{arguments[2]}" : "", wanted, $"channel command {text}");
+}
+var matchName = channelCommand.GetMethod("MatchName", hiddenStatic)!;
+string[] online = ["Bob", "Bob Ross", "Nera"];
+foreach (
+    var (rest, wanted) in new[]
+    {
+        ("Bob hi", "Bob:hi"),
+        ("Bob", "Bob:"),
+        ("Bob Ross hi there", "Bob Ross:hi there"),
+        ("Bob Rossi hi", "Bob:Rossi hi"),
+        ("\"Bob\" Ross is late", "Bob:Ross is late"),
+        ("\"Bob Ross\"", "Bob Ross:"),
+        ("Bobby hi", ":"),
+        ("bob hi", ":"),
+        ("\"Bobby\" hi", ":hi"),
+        ("", ":"),
+    }
+)
+{
+    object?[] arguments = [rest, online, null];
+    var name = (string?)matchName.Invoke(null, arguments);
+    Expect($"{name}:{arguments[2]}", wanted, $"/w {rest}");
+}
+Console.WriteLine("PASS /g, /f and /w name their channel, recipient and message");
+
 // DIS-0172: a line break in a command hung Build Info's /bi parser.
 var forSending = repliesType.GetMethod("ForSending", hiddenStatic)!;
 foreach (
